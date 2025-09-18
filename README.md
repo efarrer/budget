@@ -40,6 +40,10 @@ This project is a web-based (SPA) personal budgeting application that uses the e
 
 ## Building and Running
 
+0.  **Install GO (if not already installed):**
+    https://go.dev/doc/install
+
+
 1.  **Clone the repository:**
     ```bash
     git clone https://github.com/efarrer/budget.git
