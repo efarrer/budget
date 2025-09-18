@@ -7,6 +7,7 @@
 *.dll
 *.so
 *.dylib
+/budget
 
 # Test binary, built with `go test -c`
 *.test
@@ -30,3 +31,10 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# Database and backup dirs
+database/
+backup/
+
+# Gots
+.gots

@@ -1,0 +1,87 @@
+# Personal Budgeting Application
+
+## Overview
+
+This project is a web-based (SPA) personal budgeting application that uses the envelope method of budgeting.
+
+## Features
+
+*   **Dashboard:** The main page provides a comprehensive overview of the user's budget, including:
+    *   Budget name
+    *   Accounts and their balances
+    *   Envelopes and their balances
+    *   Quick actions like paydays, deposits, and envelope transfers
+    *   A detailed transaction log
+    *   Rollback and configuration options
+
+*   **Accounts:** Users can create and manage multiple accounts. Clicking on an account opens a popup for transferring funds to a different account. The popup prompts users for a destination account, the amount, and a note. When the funds are transferred, an entry is added to the transaction log.
+
+*   **Envelopes:** Users can create and manage envelopes for different spending categories. Clicking on an envelope opens a popup for recording a spend. The popup prompts users for the amount and a note. When the funds are deducted, an entry is added to the transaction log.
+
+*   **Actions:** Users can record a payday (that is user configured), record a one-off deposit, or transfer funds between envelopes.
+    *   **Payday:** When a payday is selected, the configured amounts are deposited in zero or more accounts and zero or more envelopes.
+    *   **Deposit:** When the "Record Deposit" button is clicked, a popup prompts the user for a To account, a To envelope, an amount, and a note. The money is deposited in the account and envelope, and a transaction is recorded to the transaction log.
+    *   **Envelope Transfer:** When the Transfer button is clicked, a popup prompts the user for a From envelope, a To envelope, an amount, and a note. The money is moved between envelopes, and a transaction is recorded to the transaction log.
+
+*   **Transaction Log:** The transaction log shows the existing transactions, including the Date, Type, Description, Amount, and Notes.
+
+*   **Rollback:** When the Rollback is clicked, a popup shows the transaction log with buttons labeled "Rollback to here" between each line. When the button is clicked, it undoes the transactions to that point by restoring the account and envelope balances to the state they were in just before the selected transaction. The main page is refreshed with the updated values.
+
+*   **Configuration:** The application has a configuration popup where users can configure the budget app. All configuration is autosaved on every change. When the configuration popup is closed, the data on the main page is refreshed to reflect the updated configuration saved in the popup. The configuration popup allows the following to be configured:
+    *   **General Configuration:** Allows the user to set the Budget Name.
+    *   **Accounts and Envelopes:** Allows the user to add, remove accounts and envelopes. It also allows the user to reorder the accounts and envelopes. Whenever an account or an envelope is added, updated, or removed, that change is automatically reflected in the accounts and envelopes that are displayed in the Payday configuration.
+    *   **Payday:** Allows the user to create or remove one or more paydays. Each payday has a name and the amounts that will be deposited in each account and envelope. The list of accounts and envelopes are derived from the "Accounts and Envelopes" configuration.
+
+## Dependencies
+
+*   **Go:** The backend is written in Go. Ensure you have Go installed (version 1.18 or higher recommended).
+*   **Tailwind CSS:** Used for styling the frontend. The CSS is included via CDN in `index.html`, so no local installation is strictly required for running, but for development, you might want to set up a local Tailwind build process.
+*   **JavaScript:** Modern JavaScript is used for the frontend logic.
+
+## Building and Running
+
+1.  **Clone the repository:**
+    ```bash
+    git clone https://github.com/efarrer/budget.git
+    cd budget
+    ```
+
+2.  **Build the Go backend:**
+    ```bash
+    go build -o budget ./cmd/budget
+    ```
+
+3.  **Run the server:**
+    ```bash
+    ./budget -database ./database -backup ./backup -port 8080
+    ```
+
+4.  **Access the frontend:**
+    Open a web browser and navigate to `http://localhost:8080` (or the port you specified with the `-port` flag).
+
+## Development
+This project was 90ish% vibe-coded with gemini-cli. Code and commit quality are suspect but it works.
+
+### Project Structure
+
+*   `cmd/budget/main.go`: The Go backend server.
+*   `cmd/budget/html/`: Contains the frontend HTML, JavaScript, and CSS files.
+
+### Backend
+
+The Go backend follows standard conventions. Handlers use `withIO` middleware for automatic loading and saving of configuration data to JSON files.
+
+### Frontend
+
+The frontend is a modern JavaScript application using modules and Tailwind CSS for styling. It is designed to be responsive and work on both desktop and mobile browsers. The code is organized into the following files:
+
+*   `app.js`: The main application logic, including event handling and UI updates.
+*   `api.js`: Functions for communicating with the backend API.
+*   `ui.js`: Functions for manipulating the UI, such as opening and closing modals.
+*   `constants.js`: Application-wide constants.
+
+Note that all of the frontend files are embedded in the Go binary at compile time. Any changes to the HTML files won't be visible until the server is recompiled and restarted.
+
+### API
+
+The frontend communicates with the backend via a JSON API with endpoints prefixed with `/api`.
