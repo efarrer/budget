@@ -336,16 +336,25 @@ func paydayHandler(w http.ResponseWriter, db *Database, req paydayPayload) {
 }
 
 type transferPayload struct {
-	Source    string             `json:"source"`
-	Dest      string             `json:"dest"`
-	Amount    float64            `json:"amount"`
-	Notes     string             `json:"notes"`
-	Accounts  map[string]float64 `json:"accounts"`
-	Envelopes map[string]float64 `json:"envelopes"`
+	Source      string             `json:"source"`
+	Destination string             `json:"destination"`
+	Amount      float64            `json:"amount"`
+	Notes       string             `json:"notes"`
+	Accounts    map[string]float64 `json:"accounts"`
+	Envelopes   map[string]float64 `json:"envelopes"`
 }
 
 func transferHandler(w http.ResponseWriter, db *Database, transfer transferPayload) {
 	budgetOrig := db.budget.Clone()
+
+	if _, ok := db.budget.Accounts[transfer.Source]; !ok {
+		http.Error(w, fmt.Sprintf("Source account %s doesn't exist", transfer.Source), http.StatusBadRequest)
+		return
+	}
+	if _, ok := db.budget.Accounts[transfer.Destination]; !ok {
+		http.Error(w, fmt.Sprintf("Destination account %s doesn't exist", transfer.Destination), http.StatusBadRequest)
+		return
+	}
 
 	// Perform transfer
 	if db.budget.Accounts[transfer.Source] < transfer.Amount {
@@ -354,7 +363,7 @@ func transferHandler(w http.ResponseWriter, db *Database, transfer transferPaylo
 	}
 
 	db.budget.Accounts[transfer.Source] -= transfer.Amount
-	db.budget.Accounts[transfer.Dest] += transfer.Amount
+	db.budget.Accounts[transfer.Destination] += transfer.Amount
 
 	// Log transaction
 	newTransaction := Transaction{
@@ -363,8 +372,8 @@ func transferHandler(w http.ResponseWriter, db *Database, transfer transferPaylo
 		Type:          "Transfer",
 		Amount:        transfer.Amount,
 		SourceAccount: transfer.Source,
-		DestAccount:   transfer.Dest,
-		Description:   fmt.Sprintf("Transfer from %s to %s", transfer.Source, transfer.Dest),
+		DestAccount:   transfer.Destination,
+		Description:   fmt.Sprintf("Transfer from %s to %s", transfer.Source, transfer.Destination),
 		Notes:         transfer.Notes,
 		Accounts:      budgetOrig.Accounts,
 		Envelopes:     budgetOrig.Envelopes,
@@ -417,8 +426,6 @@ func spendHandler(w http.ResponseWriter, db *Database, spend spendPayload) {
 	w.WriteHeader(http.StatusOK)
 	fmt.Fprintf(w, "Spending recorded successfully")
 }
-
-
 
 type envelopeTransferPayload struct {
 	Source    string             `json:"source"`
@@ -631,7 +638,7 @@ func main() {
 		withMethod(http.MethodPost,
 			withLock(
 				withIO[spendPayload](dbPath, spendHandler))))
-	
+
 	mux.HandleFunc("/api/deposit",
 		withMethod(http.MethodPost,
 			withLock(
