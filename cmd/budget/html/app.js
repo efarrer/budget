@@ -72,8 +72,8 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelector(FORM_IDS.DEPOSIT).addEventListener('submit', (e) => {
         e.preventDefault();
         const data = {
-            to_account: document.querySelector(FIELD_MAPPINGS.DEPOSIT.toAccount).value,
-            to_envelope: document.querySelector(FIELD_MAPPINGS.DEPOSIT.toEnvelope).value,
+            toAccount: document.querySelector(FIELD_MAPPINGS.DEPOSIT.toAccount).value,
+            toEnvelope: document.querySelector(FIELD_MAPPINGS.DEPOSIT.toEnvelope).value,
             amount: parseFloat(document.querySelector(FIELD_MAPPINGS.DEPOSIT.amount).value),
             notes: document.querySelector(FIELD_MAPPINGS.DEPOSIT.notes).value
         };

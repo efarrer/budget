@@ -475,6 +475,15 @@ type depositPayload struct {
 func depositHandler(w http.ResponseWriter, db *Database, req depositPayload) {
 	budgetOrig := db.budget.Clone()
 
+	if _, ok := db.budget.Accounts[req.ToAccount]; !ok {
+		http.Error(w, fmt.Sprintf("Deposit account %s doesn't exist", req.ToAccount), http.StatusBadRequest)
+		return
+	}
+	if _, ok := db.budget.Envelopes[req.ToEnvelope]; !ok {
+		http.Error(w, fmt.Sprintf("Deposit envelope %s doesn't exist", req.ToEnvelope), http.StatusBadRequest)
+		return
+	}
+
 	// Apply interest
 	db.budget.Accounts[req.ToAccount] += req.Amount
 	db.budget.Envelopes[req.ToEnvelope] += req.Amount
@@ -638,7 +647,6 @@ func main() {
 		withMethod(http.MethodPost,
 			withLock(
 				withIO[spendPayload](dbPath, spendHandler))))
-
 	mux.HandleFunc("/api/deposit",
 		withMethod(http.MethodPost,
 			withLock(
