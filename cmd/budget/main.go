@@ -393,6 +393,11 @@ type spendPayload struct {
 func spendHandler(w http.ResponseWriter, db *Database, spend spendPayload) {
 	budgetOrig := db.budget.Clone()
 
+	if _, ok := db.budget.Envelopes[spend.Envelope]; !ok {
+		http.Error(w, fmt.Sprintf("Spend envelope %s doesn't exist", spend.Envelope), http.StatusBadRequest)
+		return
+	}
+
 	// Perform spending
 	if db.budget.Envelopes[spend.Envelope] < spend.Amount {
 		http.Error(w, "Insufficient funds in selected envelope", http.StatusBadRequest)
