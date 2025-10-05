@@ -385,11 +385,9 @@ func transferHandler(w http.ResponseWriter, db *Database, transfer transferPaylo
 }
 
 type spendPayload struct {
-	Envelope  string             `json:"envelope"`
-	Amount    float64            `json:"amount"`
-	Notes     string             `json:"notes"`
-	Accounts  map[string]float64 `json:"accounts"`
-	Envelopes map[string]float64 `json:"envelopes"`
+	Envelope string  `json:"envelope"`
+	Amount   float64 `json:"amount"`
+	Notes    string  `json:"notes"`
 }
 
 func spendHandler(w http.ResponseWriter, db *Database, spend spendPayload) {
