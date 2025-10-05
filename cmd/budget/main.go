@@ -442,6 +442,15 @@ type envelopeTransferPayload struct {
 func envelopeTransferHandler(w http.ResponseWriter, db *Database, transfer envelopeTransferPayload) {
 	budgetOrig := db.budget.Clone()
 
+	if _, ok := db.budget.Envelopes[transfer.Source]; !ok {
+		http.Error(w, fmt.Sprintf("Source envelope %s doesn't exist", transfer.Source), http.StatusBadRequest)
+		return
+	}
+	if _, ok := db.budget.Envelopes[transfer.Dest]; !ok {
+		http.Error(w, fmt.Sprintf("Dest envelope %s doesn't exist", transfer.Dest), http.StatusBadRequest)
+		return
+	}
+
 	// Perform transfer
 	if db.budget.Envelopes[transfer.Source] < transfer.Amount {
 		http.Error(w, "Insufficient funds in source envelope", http.StatusBadRequest)
