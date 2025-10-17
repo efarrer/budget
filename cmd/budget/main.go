@@ -431,12 +431,12 @@ func spendHandler(w http.ResponseWriter, db *Database, spend spendPayload) {
 }
 
 type envelopeTransferPayload struct {
-	Source    string             `json:"source"`
-	Dest      string             `json:"dest"`
-	Amount    float64            `json:"amount"`
-	Notes     string             `json:"notes"`
-	Accounts  map[string]float64 `json:"accounts"`
-	Envelopes map[string]float64 `json:"envelopes"`
+	Source      string             `json:"source"`
+	Destination string             `json:"destination"`
+	Amount      float64            `json:"amount"`
+	Notes       string             `json:"notes"`
+	Accounts    map[string]float64 `json:"accounts"`
+	Envelopes   map[string]float64 `json:"envelopes"`
 }
 
 func envelopeTransferHandler(w http.ResponseWriter, db *Database, transfer envelopeTransferPayload) {
@@ -446,8 +446,8 @@ func envelopeTransferHandler(w http.ResponseWriter, db *Database, transfer envel
 		http.Error(w, fmt.Sprintf("Source envelope %s doesn't exist", transfer.Source), http.StatusBadRequest)
 		return
 	}
-	if _, ok := db.budget.Envelopes[transfer.Dest]; !ok {
-		http.Error(w, fmt.Sprintf("Dest envelope %s doesn't exist", transfer.Dest), http.StatusBadRequest)
+	if _, ok := db.budget.Envelopes[transfer.Destination]; !ok {
+		http.Error(w, fmt.Sprintf("Dest envelope %s doesn't exist", transfer.Destination), http.StatusBadRequest)
 		return
 	}
 
@@ -458,7 +458,7 @@ func envelopeTransferHandler(w http.ResponseWriter, db *Database, transfer envel
 	}
 
 	db.budget.Envelopes[transfer.Source] -= transfer.Amount
-	db.budget.Envelopes[transfer.Dest] += transfer.Amount
+	db.budget.Envelopes[transfer.Destination] += transfer.Amount
 
 	// Log transaction
 	newTransaction := Transaction{
@@ -466,7 +466,7 @@ func envelopeTransferHandler(w http.ResponseWriter, db *Database, transfer envel
 		Date:        time.Now().Format(time.RFC3339),
 		Type:        "Envelope Transfer",
 		Amount:      transfer.Amount,
-		Description: fmt.Sprintf("Transfer from %s to %s", transfer.Source, transfer.Dest),
+		Description: fmt.Sprintf("Transfer from %s to %s", transfer.Source, transfer.Destination),
 		Notes:       transfer.Notes,
 		Accounts:    budgetOrig.Accounts,
 		Envelopes:   budgetOrig.Envelopes,
