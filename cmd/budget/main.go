@@ -52,7 +52,11 @@ type Ordering struct {
 }
 
 type GeneralConfig struct {
-	Name string `json:"name"`
+	Name                    string `json:"name"`
+	GoogleDriveClientID     string `json:"google_drive_client_id"`
+	GoogleDriveClientSecret string `json:"google_drive_client_secret"`
+	GoogleDrivePath         string `json:"google_drive_path"`
+	HostRootURL             string `json:"host_root_url"`
 }
 
 type AllConfigs struct {

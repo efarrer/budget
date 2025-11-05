@@ -11,6 +11,15 @@ export function getConfigHtml() {
 
         <hr class="my-8">
 
+        <div id="google-drive-publish" class="mb-8">
+            <h2 class="text-2xl font-semibold mb-4">Google Drive Publishing</h2>
+            <form id="google-drive-publish-form">
+                <!-- Google Drive Publishing form fields will be here -->
+            </form>
+        </div>
+
+        <hr class="my-8">
+
         <div id="ordering" class="mb-8">
             <h2 class="text-2xl font-semibold mb-4">Account and Envelope Configuration</h2>
             <div class="grid grid-cols-2 gap-8">

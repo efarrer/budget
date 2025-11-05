@@ -18,7 +18,11 @@ async function saveConfig() {
     saveStatus.className = 'status-saving';
 
     const generalConfig = {
-        name: document.querySelector('#configModal #appName').value
+        name: document.querySelector('#configModal #appName').value,
+        google_drive_client_id: document.querySelector('#configModal #googleDriveClientId').value,
+        google_drive_client_secret: document.querySelector('#configModal #googleDriveClientSecret').value,
+        google_drive_path: document.querySelector('#configModal #googleDrivePath').value,
+        host_root_url: document.querySelector('#configModal #hostRootUrl').value
     };
 
     const { accounts, envelopes } = getAccountsAndEnvelopes();
@@ -154,12 +158,33 @@ async function loadConfig() {
     const config = await fetchData('/all-configs');
     if (config) {
         const generalConfigForm = document.querySelector('#configModal #general-config-form');
+        const googleDrivePublishForm = document.querySelector('#configModal #google-drive-publish-form');
         const paydayConfigForm = document.querySelector('#configModal #payday-config-form');
         // General Config
         generalConfigForm.innerHTML = `
             <div class="mb-4">
                 <label for="appName" class="block text-sm font-medium text-gray-700">App Name</label>
                 <input type="text" id="appName" name="appName" value="${config.general.name}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 bg-gray-100">
+            </div>
+        `;
+
+        // Google Drive Publishing Config
+        googleDrivePublishForm.innerHTML = `
+            <div class="mb-4">
+                <label for="googleDriveClientId" class="block text-sm font-medium text-gray-700">Client ID</label>
+                <input type="text" id="googleDriveClientId" name="googleDriveClientId" value="${config.general.google_drive_client_id || ''}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 bg-gray-100">
+            </div>
+            <div class="mb-4">
+                <label for="googleDriveClientSecret" class="block text-sm font-medium text-gray-700">Client Secret</label>
+                <input type="text" id="googleDriveClientSecret" name="googleDriveClientSecret" value="${config.general.google_drive_client_secret || ''}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 bg-gray-100">
+            </div>
+            <div class="mb-4">
+                <label for="googleDrivePath" class="block text-sm font-medium text-gray-700">Drive Path</label>
+                <input type="text" id="googleDrivePath" name="googleDrivePath" value="${config.general.google_drive_path || ''}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 bg-gray-100">
+            </div>
+            <div class="mb-4">
+                <label for="hostRootUrl" class="block text-sm font-medium text-gray-700">Host Root URL</label>
+                <input type="text" id="hostRootUrl" name="hostRootUrl" value="${config.general.host_root_url || ''}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 bg-gray-100">
             </div>
         `;
 
@@ -285,6 +310,12 @@ async function loadConfig() {
         });
 
         generalConfigForm.addEventListener('input', () => {
+            saveStatus.textContent = 'Editing...';
+            saveStatus.className = 'status-editing';
+            debouncedSave();
+        });
+
+        googleDrivePublishForm.addEventListener('input', () => {
             saveStatus.textContent = 'Editing...';
             saveStatus.className = 'status-editing';
             debouncedSave();
