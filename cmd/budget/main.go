@@ -17,6 +17,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/google"
+)
+
+var (
+	googleOauthConfig *oauth2.Config
+	oauth2Token       *oauth2.Token
 )
 
 //go:embed html
@@ -597,6 +604,47 @@ func rollbackHandler(w http.ResponseWriter, db *Database, req rollbackPayload) {
 	fmt.Fprintf(w, "Rollback successful")
 }
 
+func googleDriveAuthorizeHandler(w http.ResponseWriter, r *http.Request) {
+	mu.Lock()
+	defer mu.Unlock()
+	generalConfigFile := fmt.Sprintf("%s/general_config.json", dbPath)
+	var general GeneralConfig
+	if err := readJSON(generalConfigFile, &general); err != nil {
+		http.Error(w, "Unable to read general config", http.StatusInternalServerError)
+		return
+	}
+
+	googleOauthConfig = &oauth2.Config{
+		RedirectURL:  general.HostRootURL + "/api/google-drive-callback",
+		ClientID:     general.GoogleDriveClientID,
+		ClientSecret: general.GoogleDriveClientSecret,
+		Scopes:       []string{"https://www.googleapis.com/auth/drive.file"},
+		Endpoint:     google.Endpoint,
+	}
+
+	url := googleOauthConfig.AuthCodeURL("state-token", oauth2.AccessTypeOffline)
+	http.Redirect(w, r, url, http.StatusTemporaryRedirect)
+}
+
+func googleDriveCallbackHandler(w http.ResponseWriter, r *http.Request) {
+	state := r.FormValue("state")
+	if state != "state-token" {
+		http.Error(w, "Invalid state token", http.StatusBadRequest)
+		return
+	}
+
+	code := r.FormValue("code")
+	token, err := googleOauthConfig.Exchange(r.Context(), code)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Failed to exchange token: %s", err.Error()), http.StatusInternalServerError)
+		return
+	}
+
+	oauth2Token = token
+
+	http.Redirect(w, r, "/", http.StatusTemporaryRedirect)
+}
+
 func main() {
 	flag.StringVar(&dbPath, "database", "", "Path to the database directory (required)")
 	backupDir := flag.String("backup", "", "Path to the backup directory (required)")
@@ -675,6 +723,9 @@ func main() {
 		withMethod(http.MethodPost,
 			withLock(
 				withIO[rollbackPayload](dbPath, rollbackHandler))))
+
+	mux.HandleFunc("/api/google-drive-authorize", googleDriveAuthorizeHandler)
+	mux.HandleFunc("/api/google-drive-callback", googleDriveCallbackHandler)
 
 	// Serve static files (the HTML frontend)
 	htmlFS, err := fs.Sub(embeddedFS, "html")

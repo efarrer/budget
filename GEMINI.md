@@ -42,13 +42,18 @@ and transactions.
       configuration
       is autosaved on every change. When the configuration popup is closed the data on the main page is refreshed to
       reflect the updated configuation saved in the popup. The configuration popup allows the following to be configured:
-  *   **General Configuration:** Allows the user to set the Budget Name.
+  *   **General Configuration:** Allows the user to set the Budget Name and fields for getting access to a users Google
+      Drive account. Those fields are Client ID, Client Secret, Drive Path and Host Root URL.
   *   **Accounts and Envelopes:** Allows the user to add, remove accounts and envelopes. It also allows the user to
       reorder the accounts and envelopes. Whenever an account or an envelope is added, updated or removed that change is
       automatically reflected in the accounts and envelopes that are displayed in the Payday configuration.
   *   **Payday:** Allows the user to create or remove one or more paydays. Each payday has a name and the amounts that
       will be deposited in each account and envelope. The list of accounts and envelopes are derived from the "Accounts
       and Envelopes" configuration.
+
+*   **Gemini Backup:** Users can add Client ID, Client Secret, Drive Path, and Host Root URL and then authorize the
+    budget to access their Google Drive account. This access is used by the budget to backup the current account and
+    envelope values to Google Drive so they can be queried by Gemini.
 
 ## Project Structure
 

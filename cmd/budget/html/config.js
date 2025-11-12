@@ -186,7 +186,16 @@ async function loadConfig() {
                 <label for="hostRootUrl" class="block text-sm font-medium text-gray-700">Host Root URL</label>
                 <input type="text" id="hostRootUrl" name="hostRootUrl" value="${config.general.host_root_url || ''}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 bg-gray-100">
             </div>
+            <div class="mb-4">
+                <button id="authorizeGoogleDrive" class="btn btn-primary">Authorize Google Drive</button>
+            </div>
         `;
+
+        document.querySelector('#authorizeGoogleDrive').addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            window.location.href = '/api/google-drive-authorize';
+        });
 
         // Ordering Config
         const accountOrderList = document.querySelector('#configModal #account-order-list');
