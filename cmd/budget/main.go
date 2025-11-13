@@ -1,6 +1,7 @@
 package main
 
 import (
+	"budget/serializer"
 	"embed"
 	"encoding/json"
 	"flag"
@@ -95,30 +96,6 @@ type Transaction struct {
 	Envelopes      map[string]float64 `json:"envelopes"`
 }
 
-// Helper function to read a JSON file
-func readJSON(filename string, v interface{}) error {
-	data, err := ioutil.ReadFile(filename)
-	if err != nil {
-		return fmt.Errorf("could not read file %s: %w", filename, err)
-	}
-	if err := json.Unmarshal(data, v); err != nil {
-		return fmt.Errorf("could not unmarshal JSON from %s: %w", filename, err)
-	}
-	return nil
-}
-
-// Helper function to write to a JSON file
-func writeJSON(filename string, v interface{}) error {
-	data, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return fmt.Errorf("could not marshal JSON: %w", err)
-	}
-	if err := ioutil.WriteFile(filename, data, 0644); err != nil {
-		return fmt.Errorf("could not write file %s: %w", filename, err)
-	}
-	return nil
-}
-
 // Middleware
 func withMethod(method string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -140,19 +117,49 @@ func withLock(next http.HandlerFunc) http.HandlerFunc {
 }
 
 type Database struct {
-	budget       BudgetData
-	config       PaydayConfig
-	ordering     Ordering
-	transactions []Transaction
-	general      GeneralConfig
+	budget       *serializer.Serializer[BudgetData]
+	config       *serializer.Serializer[PaydayConfig]
+	ordering     *serializer.Serializer[Ordering]
+	transactions *serializer.Serializer[[]Transaction]
+	general      *serializer.Serializer[GeneralConfig]
+}
+
+func readGeneralConfig() *serializer.Serializer[GeneralConfig] {
+	generalConfigFile := fmt.Sprintf("%s/general_config.json", dbPath)
+	general := serializer.New(generalConfigFile, &GeneralConfig{})
+	_ = general.Read()
+
+	return general
 }
 
 func NewDatabase() Database {
+	paydayConfigFile := fmt.Sprintf("%s/payday_config.json", dbPath)
+	config := serializer.New(paydayConfigFile, &PaydayConfig{})
+	_ = config.Read()
+
+	orderingFile := fmt.Sprintf("%s/ordering_config.json", dbPath)
+	ordering := serializer.New(orderingFile, &Ordering{})
+	_ = ordering.Read()
+
+	transactionsFile := fmt.Sprintf("%s/transactions.json", dbPath)
+	transactions := serializer.New(transactionsFile, &[]Transaction{})
+	_ = transactions.Read()
+
+	general := readGeneralConfig()
+
+	budgetDataFile := fmt.Sprintf("%s/budget_data.json", dbPath)
+	budget := serializer.New(budgetDataFile, &BudgetData{
+		Accounts:  make(map[string]float64),
+		Envelopes: make(map[string]float64),
+	})
+	_ = budget.Read()
+
 	return Database{
-		budget: BudgetData{
-			Accounts:  make(map[string]float64),
-			Envelopes: make(map[string]float64),
-		},
+		budget:       budget,
+		config:       config,
+		ordering:     ordering,
+		transactions: transactions,
+		general:      general,
 	}
 }
 
@@ -169,54 +176,39 @@ func withIO[R any](dbPath string, next IOHandlerFunc[R]) http.HandlerFunc {
 			}
 		}
 
-		budgetDataFile := fmt.Sprintf("%s/budget_data.json", dbPath)
-		paydayConfigFile := fmt.Sprintf("%s/payday_config.json", dbPath)
-		orderingFile := fmt.Sprintf("%s/ordering_config.json", dbPath)
-		transactionsFile := fmt.Sprintf("%s/transactions.json", dbPath)
-		generalConfigFile := fmt.Sprintf("%s/general_config.json", dbPath)
-
 		db := NewDatabase()
-		_ = readJSON(budgetDataFile, &db.budget)
-		_ = readJSON(paydayConfigFile, &db.config)
-		_ = readJSON(orderingFile, &db.ordering)
-		_ = readJSON(transactionsFile, &db.transactions)
-		_ = readJSON(generalConfigFile, &db.general)
 
 		// Insert missing accounts and envelopes into the budget
-		for _, account := range db.ordering.AccountOrder {
-			if _, ok := db.budget.Accounts[account]; !ok {
-				db.budget.Accounts[account] = 0.0
+		for _, account := range db.ordering.V().AccountOrder {
+			if _, ok := db.budget.V().Accounts[account]; !ok {
+				db.budget.V().Accounts[account] = 0.0
 			}
 		}
-		for _, envelope := range db.ordering.EnvelopeOrder {
-			if _, ok := db.budget.Envelopes[envelope]; !ok {
-				db.budget.Envelopes[envelope] = 0.0
+		for _, envelope := range db.ordering.V().EnvelopeOrder {
+			if _, ok := db.budget.V().Envelopes[envelope]; !ok {
+				db.budget.V().Envelopes[envelope] = 0.0
 			}
 		}
 
 		next(w, &db, req)
 
-		if err := writeJSON(budgetDataFile, db.budget); err != nil {
+		if err := db.budget.Write(); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if err := writeJSON(paydayConfigFile, db.config); err != nil {
+		if err := db.config.Write(); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if err := writeJSON(orderingFile, db.ordering); err != nil {
+		if err := db.ordering.Write(); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if err := writeJSON(transactionsFile, db.transactions); err != nil {
+		if err := db.transactions.Write(); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if err := writeJSON(fmt.Sprintf("%s/general_config.json", dbPath), db.general); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		if err := writeJSON(generalConfigFile, db.general); err != nil {
+		if err := db.general.Write(); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -241,9 +233,9 @@ func generalConfigHandler(w http.ResponseWriter, db *Database, _ struct{}) {
 
 func getAllConfigsHandler(w http.ResponseWriter, db *Database, _ struct{}) {
 	allConfigs := AllConfigs{
-		General:  db.general,
-		Ordering: db.ordering,
-		Payday:   db.config,
+		General:  *db.general.V(),
+		Ordering: *db.ordering.V(),
+		Payday:   *db.config.V(),
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(allConfigs)
@@ -270,9 +262,9 @@ func saveAllConfigsHandler(w http.ResponseWriter, db *Database, req AllConfigs) 
 		envelopeNames[env] = true
 	}
 
-	db.general = req.General
-	db.ordering = req.Ordering
-	db.config = req.Payday
+	*db.general.V() = req.General
+	*db.ordering.V() = req.Ordering
+	*db.config.V() = req.Payday
 	w.WriteHeader(http.StatusOK)
 	fmt.Fprintf(w, "Configuration saved successfully")
 }
@@ -292,10 +284,9 @@ type paydayPayload struct {
 }
 
 func paydayHandler(w http.ResponseWriter, db *Database, req paydayPayload) {
-
 	// Find the selected payday
 	var selectedPayday *Payday
-	for _, p := range db.config.Paydays {
+	for _, p := range db.config.V().Paydays {
 		if p.Name == req.Name {
 			selectedPayday = &p
 			break
@@ -307,7 +298,7 @@ func paydayHandler(w http.ResponseWriter, db *Database, req paydayPayload) {
 		return
 	}
 
-	budgetOrig := db.budget.Clone()
+	budgetOrig := db.budget.V().Clone()
 
 	// Apply deposits
 	totalAccountDeposits := 0.0
@@ -315,13 +306,13 @@ func paydayHandler(w http.ResponseWriter, db *Database, req paydayPayload) {
 	depositsBreakdown := make(map[string]float64)
 
 	for _, acc := range selectedPayday.Accounts {
-		db.budget.Accounts[acc.Name] += acc.Amount
+		db.budget.V().Accounts[acc.Name] += acc.Amount
 		totalAccountDeposits += acc.Amount
 		depositsBreakdown[acc.Name] = acc.Amount
 	}
 
 	for envelope, amount := range selectedPayday.Envelopes {
-		db.budget.Envelopes[envelope] += amount
+		db.budget.V().Envelopes[envelope] += amount
 		totalEnvelopeDeposits += amount
 		depositsBreakdown[envelope] = amount
 	}
@@ -340,7 +331,7 @@ func paydayHandler(w http.ResponseWriter, db *Database, req paydayPayload) {
 		Accounts:       budgetOrig.Accounts,
 		Envelopes:      budgetOrig.Envelopes,
 	}
-	db.transactions = append(db.transactions, newTransaction)
+	*db.transactions.V() = append(*db.transactions.V(), newTransaction)
 
 	w.WriteHeader(http.StatusOK)
 	fmt.Fprintf(w, "%s deposit successful", selectedPayday.Name)
@@ -356,25 +347,25 @@ type transferPayload struct {
 }
 
 func transferHandler(w http.ResponseWriter, db *Database, transfer transferPayload) {
-	budgetOrig := db.budget.Clone()
+	budgetOrig := db.budget.V().Clone()
 
-	if _, ok := db.budget.Accounts[transfer.Source]; !ok {
+	if _, ok := db.budget.V().Accounts[transfer.Source]; !ok {
 		http.Error(w, fmt.Sprintf("Source account %s doesn't exist", transfer.Source), http.StatusBadRequest)
 		return
 	}
-	if _, ok := db.budget.Accounts[transfer.Destination]; !ok {
+	if _, ok := db.budget.V().Accounts[transfer.Destination]; !ok {
 		http.Error(w, fmt.Sprintf("Destination account %s doesn't exist", transfer.Destination), http.StatusBadRequest)
 		return
 	}
 
 	// Perform transfer
-	if db.budget.Accounts[transfer.Source] < transfer.Amount {
+	if db.budget.V().Accounts[transfer.Source] < transfer.Amount {
 		http.Error(w, "Insufficient funds in source account", http.StatusBadRequest)
 		return
 	}
 
-	db.budget.Accounts[transfer.Source] -= transfer.Amount
-	db.budget.Accounts[transfer.Destination] += transfer.Amount
+	db.budget.V().Accounts[transfer.Source] -= transfer.Amount
+	db.budget.V().Accounts[transfer.Destination] += transfer.Amount
 
 	// Log transaction
 	newTransaction := Transaction{
@@ -389,7 +380,7 @@ func transferHandler(w http.ResponseWriter, db *Database, transfer transferPaylo
 		Accounts:      budgetOrig.Accounts,
 		Envelopes:     budgetOrig.Envelopes,
 	}
-	db.transactions = append(db.transactions, newTransaction)
+	*db.transactions.V() = append(*db.transactions.V(), newTransaction)
 
 	w.WriteHeader(http.StatusOK)
 	fmt.Fprintf(w, "Transfer successful")
@@ -402,25 +393,25 @@ type spendPayload struct {
 }
 
 func spendHandler(w http.ResponseWriter, db *Database, spend spendPayload) {
-	budgetOrig := db.budget.Clone()
+	budgetOrig := db.budget.V().Clone()
 
-	if _, ok := db.budget.Envelopes[spend.Envelope]; !ok {
+	if _, ok := db.budget.V().Envelopes[spend.Envelope]; !ok {
 		http.Error(w, fmt.Sprintf("Spend envelope %s doesn't exist", spend.Envelope), http.StatusBadRequest)
 		return
 	}
 
 	// Perform spending
-	if db.budget.Envelopes[spend.Envelope] < spend.Amount {
+	if db.budget.V().Envelopes[spend.Envelope] < spend.Amount {
 		http.Error(w, "Insufficient funds in selected envelope", http.StatusBadRequest)
 		return
 	}
-	if db.budget.Accounts["Checking"] < spend.Amount {
+	if db.budget.V().Accounts["Checking"] < spend.Amount {
 		http.Error(w, "Insufficient funds in checking account", http.StatusBadRequest)
 		return
 	}
 
-	db.budget.Envelopes[spend.Envelope] -= spend.Amount
-	db.budget.Accounts["Checking"] -= spend.Amount
+	db.budget.V().Envelopes[spend.Envelope] -= spend.Amount
+	db.budget.V().Accounts["Checking"] -= spend.Amount
 
 	// Log transaction
 	newTransaction := Transaction{
@@ -435,7 +426,7 @@ func spendHandler(w http.ResponseWriter, db *Database, spend spendPayload) {
 		Accounts:      budgetOrig.Accounts,
 		Envelopes:     budgetOrig.Envelopes,
 	}
-	db.transactions = append(db.transactions, newTransaction)
+	*db.transactions.V() = append(*db.transactions.V(), newTransaction)
 
 	w.WriteHeader(http.StatusOK)
 	fmt.Fprintf(w, "Spending recorded successfully")
@@ -451,25 +442,25 @@ type envelopeTransferPayload struct {
 }
 
 func envelopeTransferHandler(w http.ResponseWriter, db *Database, transfer envelopeTransferPayload) {
-	budgetOrig := db.budget.Clone()
+	budgetOrig := db.budget.V().Clone()
 
-	if _, ok := db.budget.Envelopes[transfer.Source]; !ok {
+	if _, ok := db.budget.V().Envelopes[transfer.Source]; !ok {
 		http.Error(w, fmt.Sprintf("Source envelope %s doesn't exist", transfer.Source), http.StatusBadRequest)
 		return
 	}
-	if _, ok := db.budget.Envelopes[transfer.Destination]; !ok {
+	if _, ok := db.budget.V().Envelopes[transfer.Destination]; !ok {
 		http.Error(w, fmt.Sprintf("Dest envelope %s doesn't exist", transfer.Destination), http.StatusBadRequest)
 		return
 	}
 
 	// Perform transfer
-	if db.budget.Envelopes[transfer.Source] < transfer.Amount {
+	if db.budget.V().Envelopes[transfer.Source] < transfer.Amount {
 		http.Error(w, "Insufficient funds in source envelope", http.StatusBadRequest)
 		return
 	}
 
-	db.budget.Envelopes[transfer.Source] -= transfer.Amount
-	db.budget.Envelopes[transfer.Destination] += transfer.Amount
+	db.budget.V().Envelopes[transfer.Source] -= transfer.Amount
+	db.budget.V().Envelopes[transfer.Destination] += transfer.Amount
 
 	// Log transaction
 	newTransaction := Transaction{
@@ -482,7 +473,7 @@ func envelopeTransferHandler(w http.ResponseWriter, db *Database, transfer envel
 		Accounts:    budgetOrig.Accounts,
 		Envelopes:   budgetOrig.Envelopes,
 	}
-	db.transactions = append(db.transactions, newTransaction)
+	*db.transactions.V() = append(*db.transactions.V(), newTransaction)
 
 	w.WriteHeader(http.StatusOK)
 	fmt.Fprintf(w, "Transfer successful")
@@ -496,20 +487,20 @@ type depositPayload struct {
 }
 
 func depositHandler(w http.ResponseWriter, db *Database, req depositPayload) {
-	budgetOrig := db.budget.Clone()
+	budgetOrig := db.budget.V().Clone()
 
-	if _, ok := db.budget.Accounts[req.ToAccount]; !ok {
+	if _, ok := db.budget.V().Accounts[req.ToAccount]; !ok {
 		http.Error(w, fmt.Sprintf("Deposit account %s doesn't exist", req.ToAccount), http.StatusBadRequest)
 		return
 	}
-	if _, ok := db.budget.Envelopes[req.ToEnvelope]; !ok {
+	if _, ok := db.budget.V().Envelopes[req.ToEnvelope]; !ok {
 		http.Error(w, fmt.Sprintf("Deposit envelope %s doesn't exist", req.ToEnvelope), http.StatusBadRequest)
 		return
 	}
 
 	// Apply interest
-	db.budget.Accounts[req.ToAccount] += req.Amount
-	db.budget.Envelopes[req.ToEnvelope] += req.Amount
+	db.budget.V().Accounts[req.ToAccount] += req.Amount
+	db.budget.V().Envelopes[req.ToEnvelope] += req.Amount
 
 	// Log transaction
 	newTransaction := Transaction{
@@ -524,7 +515,7 @@ func depositHandler(w http.ResponseWriter, db *Database, req depositPayload) {
 		Accounts:    budgetOrig.Accounts,
 		Envelopes:   budgetOrig.Envelopes,
 	}
-	db.transactions = append(db.transactions, newTransaction)
+	*db.transactions.V() = append(*db.transactions.V(), newTransaction)
 
 	w.WriteHeader(http.StatusOK)
 	fmt.Fprintf(w, "Deposit recorded successfully")
@@ -578,7 +569,7 @@ type rollbackPayload struct {
 func rollbackHandler(w http.ResponseWriter, db *Database, req rollbackPayload) {
 	// Find the transaction to roll back to
 	var rollbackIndex = -1
-	for i, tx := range db.transactions {
+	for i, tx := range *db.transactions.V() {
 		if tx.ID == req.TransactionID {
 			rollbackIndex = i
 			break
@@ -591,14 +582,14 @@ func rollbackHandler(w http.ResponseWriter, db *Database, req rollbackPayload) {
 	}
 
 	// Get the state to rollback to
-	rollbackTx := db.transactions[rollbackIndex]
+	rollbackTx := (*db.transactions.V())[rollbackIndex]
 
 	// Overwrite only Accounts and Envelopes with the rolled-back state
-	db.budget.Accounts = rollbackTx.Accounts
-	db.budget.Envelopes = rollbackTx.Envelopes
+	db.budget.V().Accounts = rollbackTx.Accounts
+	db.budget.V().Envelopes = rollbackTx.Envelopes
 
 	// Truncate the transaction log
-	db.transactions = db.transactions[:rollbackIndex]
+	*db.transactions.V() = (*db.transactions.V())[:rollbackIndex]
 
 	w.WriteHeader(http.StatusOK)
 	fmt.Fprintf(w, "Rollback successful")
@@ -607,17 +598,13 @@ func rollbackHandler(w http.ResponseWriter, db *Database, req rollbackPayload) {
 func googleDriveAuthorizeHandler(w http.ResponseWriter, r *http.Request) {
 	mu.Lock()
 	defer mu.Unlock()
-	generalConfigFile := fmt.Sprintf("%s/general_config.json", dbPath)
-	var general GeneralConfig
-	if err := readJSON(generalConfigFile, &general); err != nil {
-		http.Error(w, "Unable to read general config", http.StatusInternalServerError)
-		return
-	}
+
+	general := readGeneralConfig()
 
 	googleOauthConfig = &oauth2.Config{
-		RedirectURL:  general.HostRootURL + "/api/google-drive-callback",
-		ClientID:     general.GoogleDriveClientID,
-		ClientSecret: general.GoogleDriveClientSecret,
+		RedirectURL:  general.V().HostRootURL + "/api/google-drive-callback",
+		ClientID:     general.V().GoogleDriveClientID,
+		ClientSecret: general.V().GoogleDriveClientSecret,
 		Scopes:       []string{"https://www.googleapis.com/auth/drive.file"},
 		Endpoint:     google.Endpoint,
 	}
