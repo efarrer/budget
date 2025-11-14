@@ -9,7 +9,7 @@ import (
 type Serializer[V any] struct {
 	filename string
 	previous string
-	cached   int
+	mutated  bool
 	value    *V
 }
 
@@ -44,20 +44,20 @@ func (s *Serializer[V]) Read() error {
 	return nil
 }
 
-func (s *Serializer[V]) Write() error {
+// Write returns true if the data was changed and therefore needs to be overwritten
+func (s *Serializer[V]) Write() (bool, error) {
 	data, err := json.MarshalIndent(s.value, "", "  ")
 	if err != nil {
-		return fmt.Errorf("could not marshal JSON: %w", err)
+		return false, fmt.Errorf("could not marshal JSON: %w", err)
 	}
 
 	if s.previous == string(data) {
-		s.cached++
-		return nil
+		return false, nil
 	}
 
 	if err := os.WriteFile(s.filename, data, 0644); err != nil {
-		return fmt.Errorf("could not write file %s: %w", s.filename, err)
+		return true, fmt.Errorf("could not write file %s: %w", s.filename, err)
 	}
 
-	return nil
+	return true, nil
 }

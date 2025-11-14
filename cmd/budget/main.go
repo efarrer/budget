@@ -2,8 +2,11 @@ package main
 
 import (
 	"budget/serializer"
+	"bytes"
+	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -17,14 +20,17 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gocarina/gocsv"
 	"github.com/google/uuid"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
+	"google.golang.org/api/drive/v3"
+	"google.golang.org/api/googleapi"
+	"google.golang.org/api/option"
 )
 
 var (
 	googleOauthConfig *oauth2.Config
-	oauth2Token       *oauth2.Token
 )
 
 //go:embed html
@@ -59,12 +65,21 @@ type Ordering struct {
 	AccountOrder  []string `json:"accountOrder"`
 }
 
+type Token struct {
+	// Fields taken from oath2.Token
+	AccessToken  string    `json:"access_token,omitempty"`
+	TokenType    string    `json:"token_type,omitempty"`
+	RefreshToken string    `json:"refresh_token,omitempty"`
+	Expiry       time.Time `json:"expiry,omitempty"`
+}
+
 type GeneralConfig struct {
 	Name                    string `json:"name"`
 	GoogleDriveClientID     string `json:"google_drive_client_id"`
 	GoogleDriveClientSecret string `json:"google_drive_client_secret"`
 	GoogleDrivePath         string `json:"google_drive_path"`
 	HostRootURL             string `json:"host_root_url"`
+	Token                   Token  `json:"token"`
 }
 
 type AllConfigs struct {
@@ -132,6 +147,19 @@ func readGeneralConfig() *serializer.Serializer[GeneralConfig] {
 	return general
 }
 
+func roundToTwoDecimals(val float64) float64 {
+	return math.Round(val*100.0) / 100.0
+}
+
+func roundValuesToTowDecimals(input map[string]float64) map[string]float64 {
+	rounded := map[string]float64{}
+	for key, value := range input {
+		rounded[key] = roundToTwoDecimals(value)
+	}
+
+	return rounded
+}
+
 func NewDatabase() Database {
 	paydayConfigFile := fmt.Sprintf("%s/payday_config.json", dbPath)
 	config := serializer.New(paydayConfigFile, &PaydayConfig{})
@@ -153,6 +181,8 @@ func NewDatabase() Database {
 		Envelopes: make(map[string]float64),
 	})
 	_ = budget.Read()
+	budget.V().Accounts = roundValuesToTowDecimals(budget.V().Accounts)
+	budget.V().Envelopes = roundValuesToTowDecimals(budget.V().Envelopes)
 
 	return Database{
 		budget:       budget,
@@ -192,27 +222,191 @@ func withIO[R any](dbPath string, next IOHandlerFunc[R]) http.HandlerFunc {
 
 		next(w, &db, req)
 
-		if err := db.budget.Write(); err != nil {
+		var budgetChanged bool
+		var err error
+		if budgetChanged, err = db.budget.Write(); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if err := db.config.Write(); err != nil {
+		if _, err := db.config.Write(); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if err := db.ordering.Write(); err != nil {
+		if _, err := db.ordering.Write(); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if err := db.transactions.Write(); err != nil {
+		if _, err := db.transactions.Write(); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if err := db.general.Write(); err != nil {
+		if _, err := db.general.Write(); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
+		}
+		if budgetChanged {
+			if err := saveToGoogleDrive(r.Context(), *db.budget.V(), *db.general.V()); err != nil {
+				fmt.Printf("Error saving to google drive %v\n", err)
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
 		}
 	}
+}
+
+func createToken(general GeneralConfig) *oauth2.Token {
+	return &oauth2.Token{
+		AccessToken:  general.Token.AccessToken,
+		TokenType:    general.Token.TokenType,
+		RefreshToken: general.Token.RefreshToken,
+		Expiry:       general.Token.Expiry,
+	}
+}
+
+func getOAuth2Config(general GeneralConfig) *oauth2.Config {
+	return &oauth2.Config{
+		RedirectURL:  general.HostRootURL + "/api/google-drive-callback",
+		ClientID:     general.GoogleDriveClientID,
+		ClientSecret: general.GoogleDriveClientSecret,
+		Scopes: []string{
+			"https://www.googleapis.com/auth/drive.file",
+			"https://www.googleapis.com/auth/drive.metadata.readonly",
+		},
+		Endpoint: google.Endpoint,
+	}
+}
+
+func getFolderIDByName(srv *drive.Service, folderName string) (string, error) {
+	// The query to search for a folder by name and MIME type, excluding trashed items.
+	query := fmt.Sprintf("name='%s' and 'root' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false", folderName)
+
+	// Call the Drive API's files.list method.
+	// We only request the 'files(id)' field to minimize the response payload.
+	r, err := srv.Files.List().
+		Q(query).
+		Fields("files(id)").
+		Do()
+	if err != nil {
+		return "", fmt.Errorf("failed to retrieve folders: %v", err)
+	}
+
+	if len(r.Files) == 0 {
+		return "", fmt.Errorf("folder not found: %s", folderName)
+	}
+
+	// Note: Folder names are not guaranteed to be unique.
+	// This code returns the ID of the first matching folder found.
+	return r.Files[0].Id, nil
+}
+
+var fileNotFound = errors.New("file not found")
+
+func getFileIDByName(srv *drive.Service, fileName, folderID string) (string, error) {
+	query := fmt.Sprintf("'%s' in parents and name = '%s' and trashed = false", folderID, fileName)
+
+	// Use Files.List with the query
+	r, err := srv.Files.List().
+		Context(context.Background()).
+		Q(query).
+		Fields("files(id, name)"). // Request only necessary fields
+		Do()
+	if err != nil {
+		return "", fmt.Errorf("failed to retrieve files: %v", err)
+	}
+
+	if len(r.Files) == 0 {
+		return "", fmt.Errorf("file not found: %s %w", fileName, fileNotFound)
+	}
+
+	// Assuming there's only one file with that name in the folder
+	return r.Files[0].Id, nil
+}
+
+type BudgetCsv struct {
+	Type  string
+	Name  string
+	Value float64
+}
+
+func createCsv(budget BudgetData) ([]byte, error) {
+	csv := []BudgetCsv{}
+	for name, value := range budget.Accounts {
+		csv = append(csv, BudgetCsv{Type: "Account", Name: name, Value: value})
+	}
+	for name, value := range budget.Envelopes {
+		csv = append(csv, BudgetCsv{Type: "Envelope", Name: name, Value: value})
+	}
+	return gocsv.MarshalBytes(&csv)
+}
+
+func saveToGoogleDrive(ctx context.Context, budget BudgetData, general GeneralConfig) error {
+	if general.GoogleDriveClientID == "" ||
+		general.GoogleDriveClientSecret == "" ||
+		general.GoogleDrivePath == "" ||
+		general.HostRootURL == "" {
+		return nil
+	}
+
+	csvBytes, err := createCsv(budget)
+	if err != nil {
+		return fmt.Errorf("unable to create csv %w", err)
+	}
+
+	token := createToken(general)
+	config := getOAuth2Config(general)
+	client := config.Client(ctx, token)
+
+	srv, err := drive.NewService(ctx, option.WithHTTPClient(client))
+	if err != nil {
+		return fmt.Errorf("unable to create Google drive service %w", err)
+	}
+
+	pathId, err := getFolderIDByName(srv, general.GoogleDrivePath)
+	if err != nil {
+		return fmt.Errorf("getting folder id for %s %w", general.GoogleDrivePath, err)
+	}
+
+	mimeType := "text/csv"
+	fileName := fmt.Sprintf("%s.csv", general.Name)
+	fileId, err := getFileIDByName(srv, fileName, pathId)
+	if err != nil {
+		if errors.Is(err, fileNotFound) {
+			return createDriveFile(srv, mimeType, pathId, fileName, csvBytes)
+		}
+		return fmt.Errorf("getting file id for %s %w", general.GoogleDrivePath, err)
+	}
+
+	return updateDriveFile(srv, mimeType, pathId, fileId, csvBytes)
+}
+
+func updateDriveFile(srv *drive.Service, mimeType, pathId, fileId string, data []byte) error {
+	fileMetadata := &drive.File{}
+	_, err := srv.Files.
+		Update(fileId, fileMetadata).
+		Media(bytes.NewReader(data), googleapi.ContentType(mimeType)).
+		Do()
+	if err != nil {
+		return fmt.Errorf("updating %s s %w", fileMetadata.Name, err)
+	}
+
+	return nil
+}
+
+func createDriveFile(srv *drive.Service, mimeType, pathId, fileName string, data []byte) error {
+	fileMetadata := &drive.File{
+		Name:     fileName,
+		MimeType: mimeType,
+		Parents:  []string{pathId},
+	}
+
+	_, err := srv.Files.Create(fileMetadata).
+		Media(bytes.NewReader(data)).
+		Do()
+	if err != nil {
+		return fmt.Errorf("creating %s s %w", fileMetadata.Name, err)
+	}
+
+	return nil
 }
 
 // Handlers
@@ -601,13 +795,7 @@ func googleDriveAuthorizeHandler(w http.ResponseWriter, r *http.Request) {
 
 	general := readGeneralConfig()
 
-	googleOauthConfig = &oauth2.Config{
-		RedirectURL:  general.V().HostRootURL + "/api/google-drive-callback",
-		ClientID:     general.V().GoogleDriveClientID,
-		ClientSecret: general.V().GoogleDriveClientSecret,
-		Scopes:       []string{"https://www.googleapis.com/auth/drive.file"},
-		Endpoint:     google.Endpoint,
-	}
+	googleOauthConfig = getOAuth2Config(*general.V())
 
 	url := googleOauthConfig.AuthCodeURL("state-token", oauth2.AccessTypeOffline)
 	http.Redirect(w, r, url, http.StatusTemporaryRedirect)
@@ -621,13 +809,25 @@ func googleDriveCallbackHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	code := r.FormValue("code")
-	token, err := googleOauthConfig.Exchange(r.Context(), code)
+	token, err := googleOauthConfig.Exchange(context.Background(), code)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to exchange token: %s", err.Error()), http.StatusInternalServerError)
 		return
 	}
 
-	oauth2Token = token
+	// Save the token
+	mu.Lock()
+	defer mu.Unlock()
+	general := readGeneralConfig()
+	general.V().Token.AccessToken = token.AccessToken
+	general.V().Token.TokenType = token.TokenType
+	general.V().Token.RefreshToken = token.RefreshToken
+	general.V().Token.Expiry = token.Expiry
+
+	if _, err := general.Write(); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 
 	http.Redirect(w, r, "/", http.StatusTemporaryRedirect)
 }
