@@ -5,7 +5,7 @@ let saveStatus;
 let debounceTimer;
 
 function debounce(func, delay) {
-    return function() {
+    return function () {
         const context = this;
         const args = arguments;
         clearTimeout(debounceTimer);
@@ -19,10 +19,7 @@ async function saveConfig() {
 
     const generalConfig = {
         name: document.querySelector('#configModal #appName').value,
-        google_drive_client_id: document.querySelector('#configModal #googleDriveClientId').value,
-        google_drive_client_secret: document.querySelector('#configModal #googleDriveClientSecret').value,
-        google_drive_path: document.querySelector('#configModal #googleDrivePath').value,
-        host_root_url: document.querySelector('#configModal #hostRootUrl').value
+        csv_upload_url: document.querySelector('#configModal #csvUploadUrl').value
     };
 
     const { accounts, envelopes } = getAccountsAndEnvelopes();
@@ -118,29 +115,29 @@ function renderPaydayConfig(paydays, accounts, envelopes) {
                 <div class="mb-2 payday-accounts">
                     <label class="block text-lg font-semibold text-gray-700">Accounts</label>
                     ${accounts.map((accountName, index) => {
-                        const account = payday.accounts.find(a => a.name === accountName);
-                        const amount = account ? account.amount : 0;
-                        const bgColor = index % 2 === 0 ? 'bg-gray-100' : 'bg-gray-200';
-                        return `
+            const account = payday.accounts.find(a => a.name === accountName);
+            const amount = account ? account.amount : 0;
+            const bgColor = index % 2 === 0 ? 'bg-gray-100' : 'bg-gray-200';
+            return `
                             <div class="flex items-center mt-1 p-2 rounded-md ${bgColor}">
                                 <span class="ml-2 flex-1">${accountName}</span>
                                 <input type="number" value="${amount}" class="ml-2 w-24 rounded-md border-gray-300 shadow-sm p-2">
                             </div>
                         `;
-                    }).join('')}
+        }).join('')}
                 </div>
                 <div class="mb-2 payday-envelopes">
                     <label class="block text-lg font-semibold text-gray-700">Envelopes</label>
                     ${envelopes.map((envelopeName, index) => {
-                        const amount = payday.envelopes[envelopeName] || 0;
-                        const bgColor = index % 2 === 0 ? 'bg-gray-100' : 'bg-gray-200';
-                        return `
+            const amount = payday.envelopes[envelopeName] || 0;
+            const bgColor = index % 2 === 0 ? 'bg-gray-100' : 'bg-gray-200';
+            return `
                             <div class="flex items-center mt-1 p-2 rounded-md ${bgColor}">
                                 <span class="ml-2 flex-1">${envelopeName}</span>
                                 <input type="number" value="${amount}" class="ml-2 w-24 rounded-md border-gray-300 shadow-sm p-2">
                             </div>
                         `;
-                    }).join('')}
+        }).join('')}
                 </div>
             </div>
         `;
@@ -158,7 +155,7 @@ async function loadConfig() {
     const config = await fetchData('/all-configs');
     if (config) {
         const generalConfigForm = document.querySelector('#configModal #general-config-form');
-        const googleDrivePublishForm = document.querySelector('#configModal #google-drive-publish-form');
+        const csvUploadConfigForm = document.querySelector('#configModal #csv-upload-config-form');
         const paydayConfigForm = document.querySelector('#configModal #payday-config-form');
         // General Config
         generalConfigForm.innerHTML = `
@@ -168,34 +165,13 @@ async function loadConfig() {
             </div>
         `;
 
-        // Google Drive Publishing Config
-        googleDrivePublishForm.innerHTML = `
+        // CSV Upload Config
+        csvUploadConfigForm.innerHTML = `
             <div class="mb-4">
-                <label for="googleDriveClientId" class="block text-sm font-medium text-gray-700">Client ID</label>
-                <input type="text" id="googleDriveClientId" name="googleDriveClientId" value="${config.general.google_drive_client_id || ''}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 bg-gray-100">
-            </div>
-            <div class="mb-4">
-                <label for="googleDriveClientSecret" class="block text-sm font-medium text-gray-700">Client Secret</label>
-                <input type="text" id="googleDriveClientSecret" name="googleDriveClientSecret" value="${config.general.google_drive_client_secret || ''}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 bg-gray-100">
-            </div>
-            <div class="mb-4">
-                <label for="googleDrivePath" class="block text-sm font-medium text-gray-700">Drive Path</label>
-                <input type="text" id="googleDrivePath" name="googleDrivePath" value="${config.general.google_drive_path || ''}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 bg-gray-100">
-            </div>
-            <div class="mb-4">
-                <label for="hostRootUrl" class="block text-sm font-medium text-gray-700">Host Root URL</label>
-                <input type="text" id="hostRootUrl" name="hostRootUrl" value="${config.general.host_root_url || ''}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 bg-gray-100">
-            </div>
-            <div class="mb-4">
-                <button id="authorizeGoogleDrive" class="btn btn-primary">Authorize Google Drive</button>
+                <label for="csvUploadUrl" class="block text-sm font-medium text-gray-700">CSV Upload URL</label>
+                <input type="text" id="csvUploadUrl" name="csvUploadUrl" value="${config.general.csv_upload_url || ''}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 bg-gray-100">
             </div>
         `;
-
-        document.querySelector('#authorizeGoogleDrive').addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            window.location.href = '/api/google-drive-authorize';
-        });
 
         // Ordering Config
         const accountOrderList = document.querySelector('#configModal #account-order-list');
@@ -324,12 +300,12 @@ async function loadConfig() {
             debouncedSave();
         });
 
-        googleDrivePublishForm.addEventListener('input', () => {
+        csvUploadConfigForm.addEventListener('input', () => {
             saveStatus.textContent = 'Editing...';
             saveStatus.className = 'status-editing';
             debouncedSave();
         });
-    
+
         paydayConfigForm.addEventListener('input', () => {
             saveStatus.textContent = 'Editing...';
             saveStatus.className = 'status-editing';

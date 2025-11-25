@@ -1,13 +1,11 @@
 package main
 
 import (
-	"budget/googledrive"
 	"budget/serializer"
 	"bytes"
 	"context"
 	"embed"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -23,12 +21,6 @@ import (
 
 	"github.com/gocarina/gocsv"
 	"github.com/google/uuid"
-	"golang.org/x/oauth2"
-	"golang.org/x/oauth2/google"
-)
-
-var (
-	googleOauthConfig *oauth2.Config
 )
 
 //go:embed html
@@ -63,21 +55,9 @@ type Ordering struct {
 	AccountOrder  []string `json:"accountOrder"`
 }
 
-type Token struct {
-	// Fields taken from oath2.Token
-	AccessToken  string    `json:"access_token,omitempty"`
-	TokenType    string    `json:"token_type,omitempty"`
-	RefreshToken string    `json:"refresh_token,omitempty"`
-	Expiry       time.Time `json:"expiry,omitempty"`
-}
-
 type GeneralConfig struct {
-	Name                    string `json:"name"`
-	GoogleDriveClientID     string `json:"google_drive_client_id"`
-	GoogleDriveClientSecret string `json:"google_drive_client_secret"`
-	GoogleDrivePath         string `json:"google_drive_path"`
-	HostRootURL             string `json:"host_root_url"`
-	Token                   Token  `json:"token"`
+	Name         string `json:"name"`
+	CsvUploadUrl string `json:"csv_upload_url"`
 }
 
 type AllConfigs struct {
@@ -243,38 +223,13 @@ func withIO[R any](dbPath string, next IOHandlerFunc[R]) http.HandlerFunc {
 			return
 		}
 		if budgetChanged {
-			if err := saveToGoogleDrive(r.Context(), *db.budget.V(), *db.general.V()); err != nil {
-				fmt.Printf("Error saving to google drive %v\n", err)
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
+			if err := uploadCsv(context.Background(), *db.budget.V(), *db.general.V()); err != nil {
+				fmt.Printf("Error uploading csv %v\n", err)
+				// Don't fail the request if the upload fails, just log it
 			}
 		}
 	}
 }
-
-func createToken(general GeneralConfig) *oauth2.Token {
-	return &oauth2.Token{
-		AccessToken:  general.Token.AccessToken,
-		TokenType:    general.Token.TokenType,
-		RefreshToken: general.Token.RefreshToken,
-		Expiry:       general.Token.Expiry,
-	}
-}
-
-func getOAuth2Config(general GeneralConfig) *oauth2.Config {
-	return &oauth2.Config{
-		RedirectURL:  general.HostRootURL + "/api/google-drive-callback",
-		ClientID:     general.GoogleDriveClientID,
-		ClientSecret: general.GoogleDriveClientSecret,
-		Scopes: []string{
-			"https://www.googleapis.com/auth/drive.file",
-			"https://www.googleapis.com/auth/drive.metadata.readonly",
-		},
-		Endpoint: google.Endpoint,
-	}
-}
-
-var fileNotFound = errors.New("file not found")
 
 type BudgetCsv struct {
 	Type  string
@@ -293,15 +248,12 @@ func createCsv(budget BudgetData) ([]byte, error) {
 	return gocsv.MarshalBytes(&csv)
 }
 
-func budgetDriveFilename(general GeneralConfig) string {
+func budgetCsvFilename(general GeneralConfig) string {
 	return fmt.Sprintf("%s.csv", general.Name)
 }
 
-func saveToGoogleDrive(ctx context.Context, budget BudgetData, general GeneralConfig) error {
-	if general.GoogleDriveClientID == "" ||
-		general.GoogleDriveClientSecret == "" ||
-		general.GoogleDrivePath == "" ||
-		general.HostRootURL == "" {
+func uploadCsv(ctx context.Context, budget BudgetData, general GeneralConfig) error {
+	if general.CsvUploadUrl == "" {
 		return nil
 	}
 
@@ -310,16 +262,26 @@ func saveToGoogleDrive(ctx context.Context, budget BudgetData, general GeneralCo
 		return fmt.Errorf("unable to create csv %w", err)
 	}
 
-	token := createToken(general)
-	config := getOAuth2Config(general)
+	go func() {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPut, general.CsvUploadUrl, bytes.NewReader(csvBytes))
+		if err != nil {
+			fmt.Printf("unable to create request %v", err)
+			return
+		}
+		req.Header.Set("Content-Type", "text/csv")
 
-	fileName := budgetDriveFilename(general)
+		client := &http.Client{}
+		resp, err := client.Do(req)
+		if err != nil {
+			fmt.Printf("unable to upload csv %#v", err)
+			return
+		}
+		defer resp.Body.Close()
 
-	gd := googledrive.New(token, config, func(err error) {
-		fmt.Printf("Unable to save budget to Google Drive %v\n", err)
-	})
-	// We use a new context so the request context doesn't cancel the Upsert
-	go gd.UpsertFile(context.Background(), general.GoogleDrivePath, fileName, bytes.NewReader(csvBytes))
+		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+			fmt.Printf("upload failed with status %d", resp.StatusCode)
+		}
+	}()
 
 	return nil
 }
@@ -699,49 +661,6 @@ func rollbackHandler(w http.ResponseWriter, db *Database, req rollbackPayload) {
 	fmt.Fprintf(w, "Rollback successful")
 }
 
-func googleDriveAuthorizeHandler(w http.ResponseWriter, r *http.Request) {
-	mu.Lock()
-	defer mu.Unlock()
-
-	general := readGeneralConfig()
-
-	googleOauthConfig = getOAuth2Config(*general.V())
-
-	url := googleOauthConfig.AuthCodeURL("state-token", oauth2.AccessTypeOffline)
-	http.Redirect(w, r, url, http.StatusTemporaryRedirect)
-}
-
-func googleDriveCallbackHandler(w http.ResponseWriter, r *http.Request) {
-	state := r.FormValue("state")
-	if state != "state-token" {
-		http.Error(w, "Invalid state token", http.StatusBadRequest)
-		return
-	}
-
-	code := r.FormValue("code")
-	token, err := googleOauthConfig.Exchange(context.Background(), code)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to exchange token: %s", err.Error()), http.StatusInternalServerError)
-		return
-	}
-
-	// Save the token
-	mu.Lock()
-	defer mu.Unlock()
-	general := readGeneralConfig()
-	general.V().Token.AccessToken = token.AccessToken
-	general.V().Token.TokenType = token.TokenType
-	general.V().Token.RefreshToken = token.RefreshToken
-	general.V().Token.Expiry = token.Expiry
-
-	if _, err := general.Write(); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	http.Redirect(w, r, "/", http.StatusTemporaryRedirect)
-}
-
 func main() {
 	flag.StringVar(&dbPath, "database", "", "Path to the database directory (required)")
 	backupDir := flag.String("backup", "", "Path to the backup directory (required)")
@@ -820,9 +739,6 @@ func main() {
 		withMethod(http.MethodPost,
 			withLock(
 				withIO[rollbackPayload](dbPath, rollbackHandler))))
-
-	mux.HandleFunc("/api/google-drive-authorize", googleDriveAuthorizeHandler)
-	mux.HandleFunc("/api/google-drive-callback", googleDriveCallbackHandler)
 
 	// Serve static files (the HTML frontend)
 	htmlFS, err := fs.Sub(embeddedFS, "html")

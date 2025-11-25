@@ -11,10 +11,10 @@ export function getConfigHtml() {
 
         <hr class="my-8">
 
-        <div id="google-drive-publish" class="mb-8">
-            <h2 class="text-2xl font-semibold mb-4">Google Drive Publishing</h2>
-            <form id="google-drive-publish-form">
-                <!-- Google Drive Publishing form fields will be here -->
+        <div id="csv-upload-config" class="mb-8">
+            <h2 class="text-2xl font-semibold mb-4">CSV Upload Configuration</h2>
+            <form id="csv-upload-config-form">
+                <!-- CSV Upload config form fields will be here -->
             </form>
         </div>
 
