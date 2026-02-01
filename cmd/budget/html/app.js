@@ -1,4 +1,4 @@
-import { fetchData, postData, getGeneralConfig } from './api.js';
+import { fetchData, postData, getBudget } from './api.js';
 import {
     openSpendModalForEnvelope,
     openTransferModalForAccount,
@@ -19,12 +19,14 @@ import {
 import { API_ENDPOINTS, MODAL_IDS, FORM_IDS, FIELD_MAPPINGS } from './constants.js';
 import { initConfig } from './config.js';
 
-
-
+let cachedBudget = null; // To store the fetched budget data
 
 document.addEventListener('DOMContentLoaded', () => {
     updateUI();
-    initModals();
+    initModals(() => {
+        cachedBudget = null; // Clear cache after update
+        updateUI();
+    });
 
     document.querySelector('#accounts-container').addEventListener('click', (e) => {
         const accountCard = e.target.closest('.card');
@@ -49,6 +51,7 @@ document.addEventListener('DOMContentLoaded', () => {
         };
         postData(API_ENDPOINTS.SPEND, data).then(() => {
             hideModal(MODAL_IDS.SPEND);
+            cachedBudget = null; // Clear cache after update
             updateUI();
             clearSpendForm();
         });
@@ -64,6 +67,7 @@ document.addEventListener('DOMContentLoaded', () => {
         };
         postData(API_ENDPOINTS.TRANSFER, data).then(() => {
             hideModal(MODAL_IDS.TRANSFER);
+            cachedBudget = null; // Clear cache after update
             updateUI();
             clearTransferForm();
         });
@@ -79,6 +83,7 @@ document.addEventListener('DOMContentLoaded', () => {
         };
         postData(API_ENDPOINTS.DEPOSIT, data).then(() => {
             hideModal(MODAL_IDS.DEPOSIT);
+            cachedBudget = null; // Clear cache after update
             updateUI();
             clearDepositForm();
         });
@@ -94,6 +99,7 @@ document.addEventListener('DOMContentLoaded', () => {
         };
         postData(API_ENDPOINTS.ENVELOPE_TRANSFER, data).then(() => {
             hideModal(MODAL_IDS.ENVELOPE_TRANSFER);
+            cachedBudget = null; // Clear cache after update
             updateUI();
             clearEnvelopeTransferForm();
         });
@@ -115,6 +121,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function openConfigModal() {
         configModal.classList.remove('hidden');
+        cachedBudget = null; // Clear cache before opening config to ensure latest is loaded
         initConfig(configModalContent);
     }
 
@@ -132,39 +139,60 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     async function updateUI() {
-        const [budget, ordering, config] = await Promise.all([fetchData('/budget'), fetchData('/orders'), getGeneralConfig()]);
-        if (!budget || !ordering) return;
+        // Fetch budget data if not cached
+        if (!cachedBudget) {
+            cachedBudget = await getBudget();
+            if (!cachedBudget) {
+                console.error("Failed to fetch budget data.");
+                return;
+            }
+        }
+        console.log("cachedBudget:", cachedBudget);
     
-        if (config && config.name) {
-            document.getElementById('app-title').textContent = config.name;
-            document.title = config.name;
+        if (cachedBudget && cachedBudget.name) {
+            document.getElementById('app-title').textContent = cachedBudget.name;
+            document.title = cachedBudget.name;
         }
 
         const accountsContainer = document.querySelector('#accounts-container');
         accountsContainer.innerHTML = '';
-        const accountOrder = ordering.accountOrder || [];
-        for (const account of accountOrder) {
-            if (budget.accounts[account] !== undefined) {
+                const accountOrder = cachedBudget.accountOrder && cachedBudget.accountOrder.length > 0
+            ? cachedBudget.accountOrder
+            : cachedBudget.accounts.map(a => a.name);
+        console.log("accountOrder:", accountOrder);
+        console.log("cachedBudget.accounts:", cachedBudget.accounts);
+        for (const accountName of accountOrder) {
+            const account = cachedBudget.accounts.find(acc => acc.name === accountName);
+            if (account) {
                 accountsContainer.innerHTML += `
-                <div class="card p-4 bg-blue-100 cursor-pointer" data-account-name="${account}">
-                    <h4 class="text-lg font-medium text-gray-700">${account}</h4>
-                    <p class="text-3xl font-bold text-blue-800">${budget.accounts[account].toFixed(2)}</p>
+                <div class="card p-4 bg-blue-100 cursor-pointer" data-account-name="${account.name}">
+                    <h4 class="text-lg font-medium text-gray-700">${account.name}</h4>
+                    <p class="text-3xl font-bold text-blue-800">${account.balance.toFixed(2)}</p>
                 </div>
             `;
+            } else {
+                console.warn(`Account '${accountName}' found in accountOrder but not in cachedBudget.accounts.`);
             }
         }
     
         const envelopesContainer = document.querySelector('#envelopes-container');
         envelopesContainer.innerHTML = '';
-        const envelopeOrder = ordering.envelopeOrder || [];
-        for (const envelope of envelopeOrder) {
-            if (budget.envelopes[envelope] !== undefined) {
+                const envelopeOrder = cachedBudget.envelopeOrder && cachedBudget.envelopeOrder.length > 0
+            ? cachedBudget.envelopeOrder
+            : cachedBudget.envelopes.map(e => e.name);
+        console.log("envelopeOrder:", envelopeOrder);
+        console.log("cachedBudget.envelopes:", cachedBudget.envelopes);
+        for (const envelopeName of envelopeOrder) {
+            const envelope = cachedBudget.envelopes.find(env => env.name === envelopeName);
+            if (envelope) {
                 envelopesContainer.innerHTML += `
-                <div class="card p-4 bg-green-100 cursor-pointer" data-envelope-name="${envelope}">
-                    <h4 class="text-sm font-medium text-gray-700">${envelope}</h4>
-                    <p class="text-lg font-bold text-green-800">${budget.envelopes[envelope].toFixed(2)}</p>
+                <div class="card p-4 bg-green-100 cursor-pointer" data-envelope-name="${envelope.name}">
+                    <h4 class="text-sm font-medium text-gray-700">${envelope.name}</h4>
+                    <p class="text-lg font-bold text-green-800">${envelope.balance.toFixed(2)}</p>
                 </div>
             `;
+            } else {
+                console.warn(`Envelope '${envelopeName}' found in envelopeOrder but not in cachedBudget.envelopes.`);
             }
         }
     
@@ -190,34 +218,33 @@ document.addEventListener('DOMContentLoaded', () => {
                 `;
             });
         }
-
-        fetchData(API_ENDPOINTS.ALL_CONFIGS).then(config => {
-            if (config && config.payday && config.payday.paydays) {
-                const paydayButtonsContainer = document.querySelector('#payday-buttons-container');
-                paydayButtonsContainer.innerHTML = '';
-                config.payday.paydays.forEach(payday => {
-                    const button = document.createElement('div');
-                    button.className = 'card flex flex-col items-center text-center';
-                    button.innerHTML = `
-                        <h3 class="text-xl font-semibold mb-4">${payday.name}</h3>
-                        <p class="text-gray-600 mb-4">Run ${payday.name} payday</p>
-                        <button class="btn bg-green-200 text-gray-700 hover:bg-green-300 shadow-md rounded-full w-full" data-payday-name="${payday.name}">Run Payday</button>
-                    `;
-                    paydayButtonsContainer.appendChild(button);
-                });
     
-                paydayButtonsContainer.addEventListener('click', (e) => {
-                    const button = e.target.closest('button');
-                    if (button && button.dataset.paydayName) {
-                        const paydayName = button.dataset.paydayName;
-                        showConfirmationModal(`Are you sure you want to run the "${paydayName}" payday?`, () => {
-                            postData(API_ENDPOINTS.PAYDAY, { name: paydayName }).then(() => {
-                                updateUI();
-                            });
+        if (cachedBudget && cachedBudget.paydays) {
+            const paydayButtonsContainer = document.querySelector('#payday-buttons-container');
+            paydayButtonsContainer.innerHTML = '';
+            cachedBudget.paydays.forEach(payday => {
+                const button = document.createElement('div');
+                button.className = 'card flex flex-col items-center text-center';
+                button.innerHTML = `
+                    <h3 class="text-xl font-semibold mb-4">${payday.name}</h3>
+                    <p class="text-gray-600 mb-4">Run ${payday.name} payday</p>
+                    <button class="btn bg-green-200 text-gray-700 hover:bg-green-300 shadow-md rounded-full w-full" data-payday-name="${payday.name}">Run Payday</button>
+                `;
+                paydayButtonsContainer.appendChild(button);
+            });
+
+            paydayButtonsContainer.addEventListener('click', (e) => {
+                const button = e.target.closest('button');
+                if (button && button.dataset.paydayName) {
+                    const paydayName = button.dataset.paydayName;
+                    showConfirmationModal(`Are you sure you want to run the "${paydayName}" payday?`, () => {
+                        postData(API_ENDPOINTS.PAYDAY, { name: paydayName }).then(() => {
+                            cachedBudget = null; // Clear cache after update
+                            updateUI();
                         });
-                    }
-                });
-            }
-        });
+                    });
+                }
+            });
+        }
     }
 });

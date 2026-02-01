@@ -17,19 +17,17 @@ async function saveConfig() {
     saveStatus.textContent = 'Saving...';
     saveStatus.className = 'status-saving';
 
-    const generalConfig = {
-        name: document.querySelector('#configModal #appName').value,
-        csv_upload_url: document.querySelector('#configModal #csvUploadUrl').value
-    };
+    const budget = await fetchData('/budget');
+
+    budget.name = document.querySelector('#configModal #appName').value;
+    budget.csv_upload_url = document.querySelector('#configModal #csvUploadUrl').value;
 
     const { accounts, envelopes } = getAccountsAndEnvelopes();
-    const orderingConfig = {
-        accountOrder: accounts,
-        envelopeOrder: envelopes
-    };
+    budget.accountOrder = accounts;
+    budget.envelopeOrder = envelopes;
 
-    const hasDuplicateAccounts = new Set(orderingConfig.accountOrder).size !== orderingConfig.accountOrder.length;
-    const hasDuplicateEnvelopes = new Set(orderingConfig.envelopeOrder).size !== orderingConfig.envelopeOrder.length;
+    const hasDuplicateAccounts = new Set(budget.accountOrder).size !== budget.accountOrder.length;
+    const hasDuplicateEnvelopes = new Set(budget.envelopeOrder).size !== budget.envelopeOrder.length;
 
     if (hasDuplicateAccounts) {
         alert('Duplicate account names are not allowed.');
@@ -45,18 +43,33 @@ async function saveConfig() {
         return;
     }
 
-    const paydayConfig = {
-        paydays: getPaydayConfig()
-    };
+    budget.paydays = getPaydayConfig();
+    
+    // Update accounts and envelopes from the UI, keeping existing balances
+    const newAccounts = [];
+    for (const accountName of budget.accountOrder) {
+        const existingAccount = budget.accounts.find(a => a.name === accountName);
+        if (existingAccount) {
+            newAccounts.push(existingAccount);
+        } else {
+            newAccounts.push({ name: accountName, balance: 0 });
+        }
+    }
+    budget.accounts = newAccounts;
 
-    const allConfigs = {
-        general: generalConfig,
-        ordering: orderingConfig,
-        payday: paydayConfig
-    };
+    const newEnvelopes = [];
+    for (const envelopeName of budget.envelopeOrder) {
+        const existingEnvelope = budget.envelopes.find(e => e.name === envelopeName);
+        if (existingEnvelope) {
+            newEnvelopes.push(existingEnvelope);
+        } else {
+            newEnvelopes.push({ name: envelopeName, balance: 0 });
+        }
+    }
+    budget.envelopes = newEnvelopes;
 
     try {
-        await postData('/save-configs', allConfigs);
+        await postData('/save-budget', budget);
         saveStatus.textContent = 'Saved';
         saveStatus.className = 'status-saved';
     } catch (error) {
@@ -79,15 +92,12 @@ function getPaydayConfig() {
     paydayForms.forEach(form => {
         const payday = {
             name: form.querySelector('.payday-name input').value,
-            accounts: [],
+            accounts: {},
             envelopes: {}
         };
         const accountInputs = form.querySelectorAll('.payday-accounts > div');
         accountInputs.forEach(acc => {
-            payday.accounts.push({
-                name: acc.querySelector('span').textContent,
-                amount: parseFloat(acc.querySelector('input').value)
-            });
+            payday.accounts[acc.querySelector('span').textContent] = parseFloat(acc.querySelector('input').value);
         });
         const envelopeInputs = form.querySelectorAll('.payday-envelopes > div');
         envelopeInputs.forEach(env => {
@@ -115,8 +125,7 @@ function renderPaydayConfig(paydays, accounts, envelopes) {
                 <div class="mb-2 payday-accounts">
                     <label class="block text-lg font-semibold text-gray-700">Accounts</label>
                     ${accounts.map((accountName, index) => {
-            const account = payday.accounts.find(a => a.name === accountName);
-            const amount = account ? account.amount : 0;
+            const amount = payday.accounts[accountName] || 0;
             const bgColor = index % 2 === 0 ? 'bg-gray-100' : 'bg-gray-200';
             return `
                             <div class="flex items-center mt-1 p-2 rounded-md ${bgColor}">
@@ -152,8 +161,8 @@ function updatePaydayConfig() {
 }
 
 async function loadConfig() {
-    const config = await fetchData('/all-configs');
-    if (config) {
+    const budget = await fetchData('/budget');
+    if (budget) {
         const generalConfigForm = document.querySelector('#configModal #general-config-form');
         const csvUploadConfigForm = document.querySelector('#configModal #csv-upload-config-form');
         const paydayConfigForm = document.querySelector('#configModal #payday-config-form');
@@ -161,7 +170,7 @@ async function loadConfig() {
         generalConfigForm.innerHTML = `
             <div class="mb-4">
                 <label for="appName" class="block text-sm font-medium text-gray-700">App Name</label>
-                <input type="text" id="appName" name="appName" value="${config.general.name}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 bg-gray-100">
+                <input type="text" id="appName" name="appName" value="${budget.name || ''}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 bg-gray-100">
             </div>
         `;
 
@@ -169,7 +178,7 @@ async function loadConfig() {
         csvUploadConfigForm.innerHTML = `
             <div class="mb-4">
                 <label for="csvUploadUrl" class="block text-sm font-medium text-gray-700">CSV Upload URL</label>
-                <input type="text" id="csvUploadUrl" name="csvUploadUrl" value="${config.general.csv_upload_url || ''}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 bg-gray-100">
+                <input type="text" id="csvUploadUrl" name="csvUploadUrl" value="${budget.csv_upload_url || ''}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 bg-gray-100">
             </div>
         `;
 
@@ -178,7 +187,11 @@ async function loadConfig() {
         const envelopeOrderList = document.querySelector('#configModal #envelope-order-list');
 
         accountOrderList.innerHTML = '';
-        config.ordering.accountOrder.forEach(account => {
+        const accountOrder = budget.accountOrder && budget.accountOrder.length > 0
+            ? budget.accountOrder
+            : (budget.accounts || []).map(a => a.name);
+
+        (accountOrder || []).forEach(account => {
             accountOrderList.innerHTML += `
                 <li class="list-group-item flex items-center p-2 bg-gray-100 rounded-md mt-2">
                     <span class="drag-handle cursor-move">&#9776;</span>
@@ -189,7 +202,11 @@ async function loadConfig() {
         });
 
         envelopeOrderList.innerHTML = '';
-        config.ordering.envelopeOrder.forEach(envelope => {
+        const envelopeOrder = budget.envelopeOrder && budget.envelopeOrder.length > 0
+            ? budget.envelopeOrder
+            : (budget.envelopes || []).map(e => e.name);
+
+        (envelopeOrder || []).forEach(envelope => {
             envelopeOrderList.innerHTML += `
                 <li class="list-group-item flex items-center p-2 bg-gray-100 rounded-md mt-2">
                     <span class="drag-handle cursor-move">&#9776;</span>
@@ -274,7 +291,7 @@ async function loadConfig() {
         });
 
         // Payday Config
-        renderPaydayConfig(config.payday.paydays, config.ordering.accountOrder, config.ordering.envelopeOrder);
+        renderPaydayConfig(budget.paydays || [], accountOrder, envelopeOrder);
 
         paydayConfigForm.addEventListener('click', (e) => {
             if (e.target.classList.contains('remove-payday-btn')) {

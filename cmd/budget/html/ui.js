@@ -28,9 +28,11 @@ export async function openTransferModalForAccount(accountName) {
 
     const modalTransferDestSelect = document.querySelector('#modal-transfer-dest');
     modalTransferDestSelect.innerHTML = '';
-    const ordering = await fetchData('/orders');
-    if (!ordering) return;
-    const accountOrder = ordering.accountOrder || [];
+    
+    const budget = await getBudget();
+    if (!budget) return;
+    
+    const accountOrder = budget.accountOrder || [];
     accountOrder.forEach(account => {
         if (account !== accountName) {
             const option = document.createElement('option');
@@ -48,29 +50,31 @@ export async function openDepositModal() {
     const modalDepositAmountInput = document.querySelector('#modal-deposit-amount');
     modalDepositAmountInput.value = '';
 
-    const [budget, ordering] = await Promise.all([fetchData('/budget'), fetchData('/orders')]);
-    if (!budget || !ordering) return;
+    const budget = await getBudget();
+    if (!budget) return;
 
     const modalDepositToAccountSelect = document.querySelector('#modal-deposit-to-account');
     modalDepositToAccountSelect.innerHTML = '';
-    const accountOrder = ordering.accountOrder || [];
-    for (const account of accountOrder) {
-        if (budget.accounts[account] !== undefined) {
+    const accountOrder = budget.accountOrder || [];
+    for (const accountName of accountOrder) {
+        const account = budget.accounts.find(acc => acc.name === accountName);
+        if (account) {
             const option = document.createElement('option');
-            option.value = account;
-            option.textContent = account;
+            option.value = account.name;
+            option.textContent = account.name;
             modalDepositToAccountSelect.appendChild(option);
         }
     }
 
     const modalDepositToEnvelopeSelect = document.querySelector('#modal-deposit-to-envelope');
     modalDepositToEnvelopeSelect.innerHTML = '';
-    const envelopeOrder = ordering.envelopeOrder || [];
-    for (const envelope of envelopeOrder) {
-        if (budget.envelopes[envelope] !== undefined) {
+    const envelopeOrder = budget.envelopeOrder || [];
+    for (const envelopeName of envelopeOrder) {
+        const envelope = budget.envelopes.find(env => env.name === envelopeName);
+        if (envelope) {
             const option = document.createElement('option');
-            option.value = envelope;
-            option.textContent = envelope;
+            option.value = envelope.name;
+            option.textContent = envelope.name;
             modalDepositToEnvelopeSelect.appendChild(option);
         }
     }
@@ -123,24 +127,25 @@ export async function openEnvelopeTransferModal() {
     const modalEnvelopeTransferAmountInput = document.querySelector('#modal-envelope-transfer-amount');
     modalEnvelopeTransferAmountInput.value = '';
 
-    const [budget, ordering] = await Promise.all([fetchData('/budget'), fetchData('/orders')]);
-    if (!budget || !ordering) return;
+    const budget = await getBudget();
+    if (!budget) return;
 
     const modalEnvelopeTransferSourceSelect = document.querySelector('#modal-envelope-transfer-source');
     const modalEnvelopeTransferDestSelect = document.querySelector('#modal-envelope-transfer-dest');
     modalEnvelopeTransferSourceSelect.innerHTML = '';
     modalEnvelopeTransferDestSelect.innerHTML = '';
-    const envelopeOrder = ordering.envelopeOrder || [];
-    for (const envelope of envelopeOrder) {
-        if (budget.envelopes[envelope] !== undefined) {
+    const envelopeOrder = budget.envelopeOrder || [];
+    for (const envelopeName of envelopeOrder) {
+        const envelope = budget.envelopes.find(env => env.name === envelopeName);
+        if (envelope) {
             const option1 = document.createElement('option');
-            option1.value = envelope;
-            option1.textContent = envelope;
+            option1.value = envelope.name;
+            option1.textContent = envelope.name;
             modalEnvelopeTransferSourceSelect.appendChild(option1);
 
             const option2 = document.createElement('option');
-            option2.value = envelope;
-            option2.textContent = envelope;
+            option2.value = envelope.name;
+            option2.textContent = envelope.name;
             modalEnvelopeTransferDestSelect.appendChild(option2);
         }
     }
@@ -206,7 +211,7 @@ export function handleRollback(event) {
     }
 }
 
-export function initModals() {
+export function initModals(updateUICallback) {
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
             if (!document.querySelector('#confirmationModal').classList.contains('hidden')) {
@@ -227,4 +232,21 @@ export function initModals() {
     document.querySelector('#closeEnvelopeTransferModal').addEventListener('click', () => hideModal('envelopeTransferModal'));
     document.querySelector('#closeRollbackModal').addEventListener('click', () => hideModal('rollbackModal'));
     document.querySelector('#closeConfirmationModal').addEventListener('click', closeConfirmationModal);
+
+    // If updateUICallback is provided, attach it to the rollback button for consistency
+    if (updateUICallback) {
+        document.querySelector('#rollback-transactions-log').removeEventListener('click', handleRollback); // Remove old listener
+        document.querySelector('#rollback-transactions-log').addEventListener('click', (event) => {
+            if (event.target.tagName === 'BUTTON' && event.target.dataset.txId) {
+                const txId = event.target.dataset.txId;
+                showConfirmationModal(`Are you sure you want to rollback to this transaction? This will revert all account and envelope totals.`, () => {
+                    postData('/rollback', { transaction_id: txId }).then(() => {
+                        hideModal('rollbackModal');
+                        updateUICallback(); // Use the passed callback
+                    });
+                });
+            }
+        });
+    }
 }
+

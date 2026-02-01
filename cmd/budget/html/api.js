@@ -16,8 +16,8 @@ export async function fetchData(endpoint) {
     }
 }
 
-export async function getGeneralConfig() {
-    return await fetchData('/general-config');
+export async function getBudget() {
+    return await fetchData('/budget');
 }
 
 // Helper to post data and handle errors

@@ -32,17 +32,42 @@ var mu sync.Mutex
 var dbPath string
 
 // Budget data structures
+type BudgetItem struct {
+	Name    string  `json:"name"`
+	Balance float64 `json:"balance"`
+}
+
 type Payday struct {
-	Name     string `json:"name"`
-	Accounts []struct {
-		Name   string  `json:"name"`
-		Amount float64 `json:"amount"`
-	} `json:"accounts"`
+	Name      string             `json:"name"`
+	Accounts  map[string]float64 `json:"accounts"`
 	Envelopes map[string]float64 `json:"envelopes"`
 }
 
-type PaydayConfig struct {
-	Paydays []Payday `json:"paydays"`
+type Budget struct {
+	Name          string       `json:"name"`
+	CsvUploadUrl  string       `json:"csv_upload_url"`
+	Accounts      []BudgetItem `json:"accounts"`
+	Envelopes     []BudgetItem `json:"envelopes"`
+	Paydays       []Payday     `json:"paydays"`
+	AccountOrder  []string     `json:"accountOrder"`
+	EnvelopeOrder []string     `json:"envelopeOrder"`
+}
+
+func (b *Budget) ToBudgetData() BudgetData {
+	accounts := make(map[string]float64)
+	for _, acc := range b.Accounts {
+		accounts[acc.Name] = acc.Balance
+	}
+
+	envelopes := make(map[string]float64)
+	for _, env := range b.Envelopes {
+		envelopes[env.Name] = env.Balance
+	}
+
+	return BudgetData{
+		Accounts:  accounts,
+		Envelopes: envelopes,
+	}
 }
 
 type BudgetData struct {
@@ -50,20 +75,17 @@ type BudgetData struct {
 	Envelopes map[string]float64 `json:"envelopes"`
 }
 
-type Ordering struct {
-	EnvelopeOrder []string `json:"envelopeOrder"`
-	AccountOrder  []string `json:"accountOrder"`
-}
-
-type GeneralConfig struct {
-	Name         string `json:"name"`
-	CsvUploadUrl string `json:"csv_upload_url"`
-}
-
-type AllConfigs struct {
-	General  GeneralConfig `json:"general"`
-	Ordering Ordering      `json:"ordering"`
-	Payday   PaydayConfig  `json:"payday"`
+func (b *Budget) UpdateFromBudgetData(data BudgetData) {
+	for i := range b.Accounts {
+		if val, ok := data.Accounts[b.Accounts[i].Name]; ok {
+			b.Accounts[i].Balance = val
+		}
+	}
+	for i := range b.Envelopes {
+		if val, ok := data.Envelopes[b.Envelopes[i].Name]; ok {
+			b.Envelopes[i].Balance = val
+		}
+	}
 }
 
 func (bd BudgetData) Clone() BudgetData {
@@ -110,64 +132,35 @@ func withLock(next http.HandlerFunc) http.HandlerFunc {
 }
 
 type Database struct {
-	budget       *serializer.Serializer[BudgetData]
-	config       *serializer.Serializer[PaydayConfig]
-	ordering     *serializer.Serializer[Ordering]
+	budget       *serializer.Serializer[Budget]
 	transactions *serializer.Serializer[[]Transaction]
-	general      *serializer.Serializer[GeneralConfig]
-}
-
-func readGeneralConfig() *serializer.Serializer[GeneralConfig] {
-	generalConfigFile := fmt.Sprintf("%s/general_config.json", dbPath)
-	general := serializer.New(generalConfigFile, &GeneralConfig{})
-	_ = general.Read()
-
-	return general
 }
 
 func roundToTwoDecimals(val float64) float64 {
 	return math.Round(val*100.0) / 100.0
 }
 
-func roundValuesToTowDecimals(input map[string]float64) map[string]float64 {
-	rounded := map[string]float64{}
-	for key, value := range input {
-		rounded[key] = roundToTwoDecimals(value)
-	}
-
-	return rounded
-}
-
 func NewDatabase() Database {
-	paydayConfigFile := fmt.Sprintf("%s/payday_config.json", dbPath)
-	config := serializer.New(paydayConfigFile, &PaydayConfig{})
-	_ = config.Read()
-
-	orderingFile := fmt.Sprintf("%s/ordering_config.json", dbPath)
-	ordering := serializer.New(orderingFile, &Ordering{})
-	_ = ordering.Read()
-
 	transactionsFile := fmt.Sprintf("%s/transactions.json", dbPath)
 	transactions := serializer.New(transactionsFile, &[]Transaction{})
 	_ = transactions.Read()
 
-	general := readGeneralConfig()
-
-	budgetDataFile := fmt.Sprintf("%s/budget_data.json", dbPath)
-	budget := serializer.New(budgetDataFile, &BudgetData{
-		Accounts:  make(map[string]float64),
-		Envelopes: make(map[string]float64),
+	budgetDataFile := fmt.Sprintf("%s/config.json", dbPath)
+	budget := serializer.New(budgetDataFile, &Budget{
+		Accounts:  make([]BudgetItem, 0),
+		Envelopes: make([]BudgetItem, 0),
 	})
 	_ = budget.Read()
-	budget.V().Accounts = roundValuesToTowDecimals(budget.V().Accounts)
-	budget.V().Envelopes = roundValuesToTowDecimals(budget.V().Envelopes)
+	for i := range budget.V().Accounts {
+		budget.V().Accounts[i].Balance = roundToTwoDecimals(budget.V().Accounts[i].Balance)
+	}
+	for i := range budget.V().Envelopes {
+		budget.V().Envelopes[i].Balance = roundToTwoDecimals(budget.V().Envelopes[i].Balance)
+	}
 
 	return Database{
 		budget:       budget,
-		config:       config,
-		ordering:     ordering,
 		transactions: transactions,
-		general:      general,
 	}
 }
 
@@ -186,18 +179,6 @@ func withIO[R any](dbPath string, next IOHandlerFunc[R]) http.HandlerFunc {
 
 		db := NewDatabase()
 
-		// Insert missing accounts and envelopes into the budget
-		for _, account := range db.ordering.V().AccountOrder {
-			if _, ok := db.budget.V().Accounts[account]; !ok {
-				db.budget.V().Accounts[account] = 0.0
-			}
-		}
-		for _, envelope := range db.ordering.V().EnvelopeOrder {
-			if _, ok := db.budget.V().Envelopes[envelope]; !ok {
-				db.budget.V().Envelopes[envelope] = 0.0
-			}
-		}
-
 		next(w, &db, req)
 
 		var budgetChanged bool
@@ -206,26 +187,14 @@ func withIO[R any](dbPath string, next IOHandlerFunc[R]) http.HandlerFunc {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if _, err := db.config.Write(); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		if _, err := db.ordering.Write(); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
 		if _, err := db.transactions.Write(); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if _, err := db.general.Write(); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
 		if budgetChanged {
-			if err := uploadCsv(context.Background(), *db.budget.V(), *db.general.V()); err != nil {
-				fmt.Printf("Error uploading csv %v\n", err)
-				// Don't fail the request if the upload fails, just log it
+			if err := uploadCsv(context.Background(), *db.budget.V()); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
 			}
 		}
 	}
@@ -237,23 +206,23 @@ type BudgetCsv struct {
 	Value float64
 }
 
-func createCsv(budget BudgetData) ([]byte, error) {
+func createCsv(budget Budget) ([]byte, error) {
 	csv := []BudgetCsv{}
-	for name, value := range budget.Accounts {
-		csv = append(csv, BudgetCsv{Type: "Account", Name: name, Value: value})
+	for _, acc := range budget.Accounts {
+		csv = append(csv, BudgetCsv{Type: "Account", Name: acc.Name, Value: acc.Balance})
 	}
-	for name, value := range budget.Envelopes {
-		csv = append(csv, BudgetCsv{Type: "Envelope", Name: name, Value: value})
+	for _, env := range budget.Envelopes {
+		csv = append(csv, BudgetCsv{Type: "Envelope", Name: env.Name, Value: env.Balance})
 	}
 	return gocsv.MarshalBytes(&csv)
 }
 
-func budgetCsvFilename(general GeneralConfig) string {
-	return fmt.Sprintf("%s.csv", general.Name)
+func budgetCsvFilename(budget Budget) string {
+	return fmt.Sprintf("%s.csv", budget.Name)
 }
 
-func uploadCsv(ctx context.Context, budget BudgetData, general GeneralConfig) error {
-	if general.CsvUploadUrl == "" {
+func uploadCsv(ctx context.Context, budget Budget) error {
+	if budget.CsvUploadUrl == "" {
 		return nil
 	}
 
@@ -262,80 +231,54 @@ func uploadCsv(ctx context.Context, budget BudgetData, general GeneralConfig) er
 		return fmt.Errorf("unable to create csv %w", err)
 	}
 
-	go func() {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPut, general.CsvUploadUrl, bytes.NewReader(csvBytes))
-		if err != nil {
-			fmt.Printf("unable to create request %v", err)
-			return
-		}
-		req.Header.Set("Content-Type", "text/csv")
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, budget.CsvUploadUrl, bytes.NewReader(csvBytes))
+	if err != nil {
+		return fmt.Errorf("unable to create request %w", err)
+	}
+	req.Header.Set("Content-Type", "text/csv")
 
-		client := &http.Client{}
-		resp, err := client.Do(req)
-		if err != nil {
-			fmt.Printf("unable to upload csv %#v", err)
-			return
-		}
-		defer resp.Body.Close()
+	client := &http.Client{}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("unable to upload csv %w", err)
+	}
+	defer resp.Body.Close()
 
-		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-			fmt.Printf("upload failed with status %d", resp.StatusCode)
-		}
-	}()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		return fmt.Errorf("upload failed with status %d", resp.StatusCode)
+	}
 
 	return nil
 }
 
 // Handlers
-func budgetDataHandler(w http.ResponseWriter, db *Database, _ struct{}) {
+func getBudgetHandler(w http.ResponseWriter, db *Database, _ struct{}) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(db.budget)
+	json.NewEncoder(w).Encode(db.budget.V())
 }
 
-func ordersDataHandler(w http.ResponseWriter, db *Database, _ struct{}) {
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(db.ordering)
-}
-
-func generalConfigHandler(w http.ResponseWriter, db *Database, _ struct{}) {
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(db.general)
-}
-
-func getAllConfigsHandler(w http.ResponseWriter, db *Database, _ struct{}) {
-	allConfigs := AllConfigs{
-		General:  *db.general.V(),
-		Ordering: *db.ordering.V(),
-		Payday:   *db.config.V(),
-	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(allConfigs)
-}
-
-func saveAllConfigsHandler(w http.ResponseWriter, db *Database, req AllConfigs) {
+func saveBudgetHandler(w http.ResponseWriter, db *Database, req Budget) {
 	// Validate for duplicate account names
 	accountNames := make(map[string]bool)
-	for _, acc := range req.Ordering.AccountOrder {
-		if accountNames[acc] {
-			http.Error(w, fmt.Sprintf("Duplicate account name: %s", acc), http.StatusBadRequest)
+	for _, acc := range req.Accounts {
+		if accountNames[acc.Name] {
+			http.Error(w, fmt.Sprintf("Duplicate account name: %s", acc.Name), http.StatusBadRequest)
 			return
 		}
-		accountNames[acc] = true
+		accountNames[acc.Name] = true
 	}
 
 	// Validate for duplicate envelope names
 	envelopeNames := make(map[string]bool)
-	for _, env := range req.Ordering.EnvelopeOrder {
-		if envelopeNames[env] {
-			http.Error(w, fmt.Sprintf("Duplicate envelope name: %s", env), http.StatusBadRequest)
+	for _, env := range req.Envelopes {
+		if envelopeNames[env.Name] {
+			http.Error(w, fmt.Sprintf("Duplicate envelope name: %s", env.Name), http.StatusBadRequest)
 			return
 		}
-		envelopeNames[env] = true
+		envelopeNames[env.Name] = true
 	}
 
-	*db.general.V() = req.General
-	*db.ordering.V() = req.Ordering
-	*db.config.V() = req.Payday
+	*db.budget.V() = req
 	w.WriteHeader(http.StatusOK)
 	fmt.Fprintf(w, "Configuration saved successfully")
 }
@@ -349,10 +292,41 @@ type paydayPayload struct {
 	Name string `json:"name"`
 }
 
+type transferPayload struct {
+	Source      string  `json:"source"`
+	Destination string  `json:"destination"`
+	Amount      float64 `json:"amount"`
+	Notes       string  `json:"notes"`
+}
+
+type spendPayload struct {
+	Envelope string  `json:"envelope"`
+	Amount   float64 `json:"amount"`
+	Notes    string  `json:"notes"`
+}
+
+type envelopeTransferPayload struct {
+	Source      string  `json:"source"`
+	Destination string  `json:"destination"`
+	Amount      float64 `json:"amount"`
+	Notes       string  `json:"notes"`
+}
+
+type depositPayload struct {
+	ToAccount  string  `json:"toAccount"`
+	ToEnvelope string  `json:"toEnvelope"`
+	Amount     float64 `json:"amount"`
+	Notes      string  `json:"notes"`
+}
+
+type rollbackPayload struct {
+	TransactionID string `json:"transaction_id"`
+}
+
 func paydayHandler(w http.ResponseWriter, db *Database, req paydayPayload) {
 	// Find the selected payday
 	var selectedPayday *Payday
-	for _, p := range db.config.V().Paydays {
+	for _, p := range db.budget.V().Paydays {
 		if p.Name == req.Name {
 			selectedPayday = &p
 			break
@@ -364,23 +338,34 @@ func paydayHandler(w http.ResponseWriter, db *Database, req paydayPayload) {
 		return
 	}
 
-	budgetOrig := db.budget.V().Clone()
+	budgetData := db.budget.V().ToBudgetData()
+	budgetOrig := budgetData.Clone()
 
 	// Apply deposits
 	totalAccountDeposits := 0.0
 	totalEnvelopeDeposits := 0.0
 	depositsBreakdown := make(map[string]float64)
 
-	for _, acc := range selectedPayday.Accounts {
-		db.budget.V().Accounts[acc.Name] += acc.Amount
-		totalAccountDeposits += acc.Amount
-		depositsBreakdown[acc.Name] = acc.Amount
+	for accName, amount := range selectedPayday.Accounts {
+		for i, acc := range db.budget.V().Accounts {
+			if acc.Name == accName {
+				db.budget.V().Accounts[i].Balance += amount
+				totalAccountDeposits += amount
+				depositsBreakdown[accName] = amount
+				break
+			}
+		}
 	}
 
 	for envelope, amount := range selectedPayday.Envelopes {
-		db.budget.V().Envelopes[envelope] += amount
-		totalEnvelopeDeposits += amount
-		depositsBreakdown[envelope] = amount
+		for i, env := range db.budget.V().Envelopes {
+			if env.Name == envelope {
+				db.budget.V().Envelopes[i].Balance += amount
+				totalEnvelopeDeposits += amount
+				depositsBreakdown[envelope] = amount
+				break
+			}
+		}
 	}
 
 	// We might have a situation where deposits are in envelopes only or in an account only. Only count the money once.
@@ -403,35 +388,38 @@ func paydayHandler(w http.ResponseWriter, db *Database, req paydayPayload) {
 	fmt.Fprintf(w, "%s deposit successful", selectedPayday.Name)
 }
 
-type transferPayload struct {
-	Source      string             `json:"source"`
-	Destination string             `json:"destination"`
-	Amount      float64            `json:"amount"`
-	Notes       string             `json:"notes"`
-	Accounts    map[string]float64 `json:"accounts"`
-	Envelopes   map[string]float64 `json:"envelopes"`
-}
-
 func transferHandler(w http.ResponseWriter, db *Database, transfer transferPayload) {
-	budgetOrig := db.budget.V().Clone()
+	budgetData := db.budget.V().ToBudgetData()
+	budgetOrig := budgetData.Clone()
 
-	if _, ok := db.budget.V().Accounts[transfer.Source]; !ok {
+	sourceAccountIndex := -1
+	destAccountIndex := -1
+	for i, acc := range db.budget.V().Accounts {
+		if acc.Name == transfer.Source {
+			sourceAccountIndex = i
+		}
+		if acc.Name == transfer.Destination {
+			destAccountIndex = i
+		}
+	}
+
+	if sourceAccountIndex == -1 {
 		http.Error(w, fmt.Sprintf("Source account %s doesn't exist", transfer.Source), http.StatusBadRequest)
 		return
 	}
-	if _, ok := db.budget.V().Accounts[transfer.Destination]; !ok {
+	if destAccountIndex == -1 {
 		http.Error(w, fmt.Sprintf("Destination account %s doesn't exist", transfer.Destination), http.StatusBadRequest)
 		return
 	}
 
 	// Perform transfer
-	if db.budget.V().Accounts[transfer.Source] < transfer.Amount {
+	if db.budget.V().Accounts[sourceAccountIndex].Balance < transfer.Amount {
 		http.Error(w, "Insufficient funds in source account", http.StatusBadRequest)
 		return
 	}
 
-	db.budget.V().Accounts[transfer.Source] -= transfer.Amount
-	db.budget.V().Accounts[transfer.Destination] += transfer.Amount
+	db.budget.V().Accounts[sourceAccountIndex].Balance -= transfer.Amount
+	db.budget.V().Accounts[destAccountIndex].Balance += transfer.Amount
 
 	// Log transaction
 	newTransaction := Transaction{
@@ -452,32 +440,47 @@ func transferHandler(w http.ResponseWriter, db *Database, transfer transferPaylo
 	fmt.Fprintf(w, "Transfer successful")
 }
 
-type spendPayload struct {
-	Envelope string  `json:"envelope"`
-	Amount   float64 `json:"amount"`
-	Notes    string  `json:"notes"`
-}
-
 func spendHandler(w http.ResponseWriter, db *Database, spend spendPayload) {
-	budgetOrig := db.budget.V().Clone()
+	budgetData := db.budget.V().ToBudgetData()
+	budgetOrig := budgetData.Clone()
 
-	if _, ok := db.budget.V().Envelopes[spend.Envelope]; !ok {
+	spendEnvelopeIndex := -1
+	for i, env := range db.budget.V().Envelopes {
+		if env.Name == spend.Envelope {
+			spendEnvelopeIndex = i
+			break
+		}
+	}
+
+	if spendEnvelopeIndex == -1 {
 		http.Error(w, fmt.Sprintf("Spend envelope %s doesn't exist", spend.Envelope), http.StatusBadRequest)
 		return
 	}
 
+	checkingAccountIndex := -1
+	for i, acc := range db.budget.V().Accounts {
+		if acc.Name == "Checking" {
+			checkingAccountIndex = i
+			break
+		}
+	}
+	if checkingAccountIndex == -1 {
+		http.Error(w, "Checking account not found", http.StatusBadRequest)
+		return
+	}
+
 	// Perform spending
-	if db.budget.V().Envelopes[spend.Envelope] < spend.Amount {
+	if db.budget.V().Envelopes[spendEnvelopeIndex].Balance < spend.Amount {
 		http.Error(w, "Insufficient funds in selected envelope", http.StatusBadRequest)
 		return
 	}
-	if db.budget.V().Accounts["Checking"] < spend.Amount {
+	if db.budget.V().Accounts[checkingAccountIndex].Balance < spend.Amount {
 		http.Error(w, "Insufficient funds in checking account", http.StatusBadRequest)
 		return
 	}
 
-	db.budget.V().Envelopes[spend.Envelope] -= spend.Amount
-	db.budget.V().Accounts["Checking"] -= spend.Amount
+	db.budget.V().Envelopes[spendEnvelopeIndex].Balance -= spend.Amount
+	db.budget.V().Accounts[checkingAccountIndex].Balance -= spend.Amount
 
 	// Log transaction
 	newTransaction := Transaction{
@@ -498,35 +501,38 @@ func spendHandler(w http.ResponseWriter, db *Database, spend spendPayload) {
 	fmt.Fprintf(w, "Spending recorded successfully")
 }
 
-type envelopeTransferPayload struct {
-	Source      string             `json:"source"`
-	Destination string             `json:"destination"`
-	Amount      float64            `json:"amount"`
-	Notes       string             `json:"notes"`
-	Accounts    map[string]float64 `json:"accounts"`
-	Envelopes   map[string]float64 `json:"envelopes"`
-}
-
 func envelopeTransferHandler(w http.ResponseWriter, db *Database, transfer envelopeTransferPayload) {
-	budgetOrig := db.budget.V().Clone()
+	budgetData := db.budget.V().ToBudgetData()
+	budgetOrig := budgetData.Clone()
 
-	if _, ok := db.budget.V().Envelopes[transfer.Source]; !ok {
+	sourceEnvelopeIndex := -1
+	destEnvelopeIndex := -1
+	for i, env := range db.budget.V().Envelopes {
+		if env.Name == transfer.Source {
+			sourceEnvelopeIndex = i
+		}
+		if env.Name == transfer.Destination {
+			destEnvelopeIndex = i
+		}
+	}
+
+	if sourceEnvelopeIndex == -1 {
 		http.Error(w, fmt.Sprintf("Source envelope %s doesn't exist", transfer.Source), http.StatusBadRequest)
 		return
 	}
-	if _, ok := db.budget.V().Envelopes[transfer.Destination]; !ok {
+	if destEnvelopeIndex == -1 {
 		http.Error(w, fmt.Sprintf("Dest envelope %s doesn't exist", transfer.Destination), http.StatusBadRequest)
 		return
 	}
 
 	// Perform transfer
-	if db.budget.V().Envelopes[transfer.Source] < transfer.Amount {
+	if db.budget.V().Envelopes[sourceEnvelopeIndex].Balance < transfer.Amount {
 		http.Error(w, "Insufficient funds in source envelope", http.StatusBadRequest)
 		return
 	}
 
-	db.budget.V().Envelopes[transfer.Source] -= transfer.Amount
-	db.budget.V().Envelopes[transfer.Destination] += transfer.Amount
+	db.budget.V().Envelopes[sourceEnvelopeIndex].Balance -= transfer.Amount
+	db.budget.V().Envelopes[destEnvelopeIndex].Balance += transfer.Amount
 
 	// Log transaction
 	newTransaction := Transaction{
@@ -545,28 +551,37 @@ func envelopeTransferHandler(w http.ResponseWriter, db *Database, transfer envel
 	fmt.Fprintf(w, "Transfer successful")
 }
 
-type depositPayload struct {
-	ToAccount  string  `json:"toAccount"`
-	ToEnvelope string  `json:"toEnvelope"`
-	Amount     float64 `json:"amount"`
-	Notes      string  `json:"notes"`
-}
-
 func depositHandler(w http.ResponseWriter, db *Database, req depositPayload) {
-	budgetOrig := db.budget.V().Clone()
+	budgetData := db.budget.V().ToBudgetData()
+	budgetOrig := budgetData.Clone()
 
-	if _, ok := db.budget.V().Accounts[req.ToAccount]; !ok {
+	toAccountIndex := -1
+	for i, acc := range db.budget.V().Accounts {
+		if acc.Name == req.ToAccount {
+			toAccountIndex = i
+			break
+		}
+	}
+	if toAccountIndex == -1 {
 		http.Error(w, fmt.Sprintf("Deposit account %s doesn't exist", req.ToAccount), http.StatusBadRequest)
 		return
 	}
-	if _, ok := db.budget.V().Envelopes[req.ToEnvelope]; !ok {
+
+	toEnvelopeIndex := -1
+	for i, env := range db.budget.V().Envelopes {
+		if env.Name == req.ToEnvelope {
+			toEnvelopeIndex = i
+			break
+		}
+	}
+	if toEnvelopeIndex == -1 {
 		http.Error(w, fmt.Sprintf("Deposit envelope %s doesn't exist", req.ToEnvelope), http.StatusBadRequest)
 		return
 	}
 
-	// Apply interest
-	db.budget.V().Accounts[req.ToAccount] += req.Amount
-	db.budget.V().Envelopes[req.ToEnvelope] += req.Amount
+	// Apply deposit
+	db.budget.V().Accounts[toAccountIndex].Balance += req.Amount
+	db.budget.V().Envelopes[toEnvelopeIndex].Balance += req.Amount
 
 	// Log transaction
 	newTransaction := Transaction{
@@ -628,10 +643,6 @@ func performBackup(backupDir string) {
 	}
 }
 
-type rollbackPayload struct {
-	TransactionID string `json:"transaction_id"`
-}
-
 func rollbackHandler(w http.ResponseWriter, db *Database, req rollbackPayload) {
 	// Find the transaction to roll back to
 	var rollbackIndex = -1
@@ -651,8 +662,10 @@ func rollbackHandler(w http.ResponseWriter, db *Database, req rollbackPayload) {
 	rollbackTx := (*db.transactions.V())[rollbackIndex]
 
 	// Overwrite only Accounts and Envelopes with the rolled-back state
-	db.budget.V().Accounts = rollbackTx.Accounts
-	db.budget.V().Envelopes = rollbackTx.Envelopes
+	db.budget.V().UpdateFromBudgetData(BudgetData{
+		Accounts:  rollbackTx.Accounts,
+		Envelopes: rollbackTx.Envelopes,
+	})
 
 	// Truncate the transaction log
 	*db.transactions.V() = (*db.transactions.V())[:rollbackIndex]
@@ -694,23 +707,11 @@ func main() {
 	mux.HandleFunc("/api/budget",
 		withMethod(http.MethodGet,
 			withLock(
-				withIO[struct{}](dbPath, budgetDataHandler))))
-	mux.HandleFunc("/api/orders",
-		withMethod(http.MethodGet,
-			withLock(
-				withIO[struct{}](dbPath, ordersDataHandler))))
-	mux.HandleFunc("/api/general-config",
-		withMethod(http.MethodGet,
-			withLock(
-				withIO[struct{}](dbPath, generalConfigHandler))))
-	mux.HandleFunc("/api/all-configs",
-		withMethod(http.MethodGet,
-			withLock(
-				withIO[struct{}](dbPath, getAllConfigsHandler))))
-	mux.HandleFunc("/api/save-configs",
+				withIO[struct{}](dbPath, getBudgetHandler))))
+	mux.HandleFunc("/api/save-budget",
 		withMethod(http.MethodPost,
 			withLock(
-				withIO[AllConfigs](dbPath, saveAllConfigsHandler))))
+				withIO[Budget](dbPath, saveBudgetHandler))))
 	mux.HandleFunc("/api/transactions",
 		withMethod(http.MethodGet,
 			withLock(
