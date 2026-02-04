@@ -1,4 +1,4 @@
-import { fetchData, postData } from './api.js';
+import { fetchData, postData, getBudget } from './api.js';
 
 let confirmCallback = null;
 
