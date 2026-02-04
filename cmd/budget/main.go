@@ -33,8 +33,9 @@ var dbPath string
 
 // Budget data structures
 type BudgetItem struct {
-	Name    string  `json:"name"`
-	Balance float64 `json:"balance"`
+	Name               string  `json:"name"`
+	Balance            float64 `json:"balance"`
+	RecommendedMaximum float64 `json:"recommendedMaximum"`
 }
 
 type Payday struct {

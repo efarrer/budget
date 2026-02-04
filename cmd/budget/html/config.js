@@ -24,7 +24,7 @@ async function saveConfig() {
 
     const { accounts, envelopes } = getAccountsAndEnvelopes();
     budget.accountOrder = accounts;
-    budget.envelopeOrder = envelopes;
+    budget.envelopeOrder = envelopes.map(e => e.name);
 
     const hasDuplicateAccounts = new Set(budget.accountOrder).size !== budget.accountOrder.length;
     const hasDuplicateEnvelopes = new Set(budget.envelopeOrder).size !== budget.envelopeOrder.length;
@@ -58,12 +58,13 @@ async function saveConfig() {
     budget.accounts = newAccounts;
 
     const newEnvelopes = [];
-    for (const envelopeName of budget.envelopeOrder) {
-        const existingEnvelope = budget.envelopes.find(e => e.name === envelopeName);
+    for (const envInfo of envelopes) {
+        const existingEnvelope = budget.envelopes.find(e => e.name === envInfo.name);
         if (existingEnvelope) {
+            existingEnvelope.recommendedMaximum = envInfo.recommendedMaximum;
             newEnvelopes.push(existingEnvelope);
         } else {
-            newEnvelopes.push({ name: envelopeName, balance: 0 });
+            newEnvelopes.push({ name: envInfo.name, balance: 0, recommendedMaximum: envInfo.recommendedMaximum });
         }
     }
     budget.envelopes = newEnvelopes;
@@ -82,7 +83,12 @@ const debouncedSave = debounce(saveConfig, 1000);
 
 function getAccountsAndEnvelopes() {
     const accounts = [...document.querySelectorAll('#configModal #account-order-list li')].map(li => li.querySelector('span:nth-of-type(2)').textContent);
-    const envelopes = [...document.querySelectorAll('#configModal #envelope-order-list li')].map(li => li.querySelector('span:nth-of-type(2)').textContent);
+    const envelopes = [...document.querySelectorAll('#configModal #envelope-order-list li')].map(li => {
+        return {
+            name: li.querySelector('span:nth-of-type(2)').textContent,
+            recommendedMaximum: parseFloat(li.querySelector('.envelope-max').value) || 0
+        };
+    });
     return { accounts, envelopes };
 }
 
@@ -206,12 +212,18 @@ async function loadConfig() {
             ? budget.envelopeOrder
             : (budget.envelopes || []).map(e => e.name);
 
-        (envelopeOrder || []).forEach(envelope => {
+        (envelopeOrder || []).forEach(envelopeName => {
+            const envelope = budget.envelopes.find(e => e.name === envelopeName);
+            const max = envelope ? (envelope.recommendedMaximum || 0) : 0;
             envelopeOrderList.innerHTML += `
                 <li class="list-group-item flex items-center p-2 bg-gray-100 rounded-md mt-2">
                     <span class="drag-handle cursor-move">&#9776;</span>
-                    <span class="ml-2 flex-1">${envelope}</span>
-                    <button class="delete-item btn btn-danger btn-sm">X</button>
+                    <span class="ml-2 flex-1">${envelopeName}</span>
+                    <div class="flex items-center">
+                        <label class="text-xs text-gray-500 mr-1">Rec. Max:</label>
+                        <input type="number" value="${max}" class="envelope-max w-20 rounded-md border-gray-300 shadow-sm p-1 text-sm">
+                    </div>
+                    <button class="delete-item btn btn-danger btn-sm ml-2">X</button>
                 </li>
             `;
         });
@@ -258,7 +270,7 @@ async function loadConfig() {
             const newEnvelope = prompt('Enter new envelope name:');
             if (newEnvelope) {
                 const existingEnvelopes = getAccountsAndEnvelopes().envelopes;
-                if (existingEnvelopes.includes(newEnvelope)) {
+                if (existingEnvelopes.map(e => e.name).includes(newEnvelope)) {
                     alert('An envelope with this name already exists.');
                     return;
                 }
@@ -266,7 +278,11 @@ async function loadConfig() {
                     <li class="list-group-item flex items-center p-2 bg-gray-100 rounded-md mt-2">
                         <span class="drag-handle cursor-move">&#9776;</span>
                         <span class="ml-2 flex-1">${newEnvelope}</span>
-                        <button class="delete-item btn btn-danger btn-sm">X</button>
+                        <div class="flex items-center">
+                            <label class="text-xs text-gray-500 mr-1">Rec. Max:</label>
+                            <input type="number" value="1000" class="envelope-max w-20 rounded-md border-gray-300 shadow-sm p-1 text-sm">
+                        </div>
+                        <button class="delete-item btn btn-danger btn-sm ml-2">X</button>
                     </li>
                 `;
                 updatePaydayConfig();
@@ -286,6 +302,14 @@ async function loadConfig() {
             if (e.target.classList.contains('delete-item')) {
                 e.target.parentElement.remove();
                 updatePaydayConfig();
+                debouncedSave();
+            }
+        });
+
+        envelopeOrderList.addEventListener('input', (e) => {
+            if (e.target.classList.contains('envelope-max')) {
+                saveStatus.textContent = 'Editing...';
+                saveStatus.className = 'status-editing';
                 debouncedSave();
             }
         });

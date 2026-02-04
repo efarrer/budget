@@ -186,8 +186,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const envelope = cachedBudget.envelopes.find(env => env.name === envelopeName);
             if (envelope) {
                 envelopesContainer.innerHTML += `
-                <div class="card p-4 bg-green-100 cursor-pointer" data-envelope-name="${envelope.name}">
+                <div class="card p-4 bg-green-100 cursor-pointer text-center" data-envelope-name="${envelope.name}">
                     <h4 class="text-sm font-medium text-gray-700">${envelope.name}</h4>
+                    <p class="text-xs text-gray-500 mt-1">Max: ${envelope.recommendedMaximum.toFixed(2)}</p>
                     <p class="text-lg font-bold text-green-800">${envelope.balance.toFixed(2)}</p>
                 </div>
             `;
