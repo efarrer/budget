@@ -9,7 +9,6 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
-	"io/ioutil"
 	"log"
 	"maps"
 	"math"
@@ -616,7 +615,7 @@ func performBackup(backupDir string) {
 		return
 	}
 
-	files, err := ioutil.ReadDir(dbPath)
+	files, err := os.ReadDir(dbPath)
 	if err != nil {
 		log.Printf("Error reading database directory %s: %v", dbPath, err)
 		return
