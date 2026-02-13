@@ -357,7 +357,7 @@ func paydayHandler(w http.ResponseWriter, db *Database, req paydayPayload) {
 	}
 
 	// We might have a situation where deposits are in envelopes only or in an account only. Only count the money once.
-	totalDeposits := math.Max(totalAccountDeposits, totalEnvelopeDeposits)
+	totalDeposits := max(totalAccountDeposits, totalEnvelopeDeposits)
 
 	// Log transaction
 	newTransaction := Transaction{
