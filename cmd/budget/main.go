@@ -112,16 +112,6 @@ type Transaction struct {
 }
 
 // Middleware
-func withMethod(method string, next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != method {
-			http.Error(w, fmt.Sprintf("Only %s method is supported", method), http.StatusMethodNotAllowed)
-			return
-		}
-		next(w, r)
-	}
-}
-
 func withLock(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
@@ -704,42 +694,33 @@ func main() {
 	mux := http.NewServeMux()
 
 	// API endpoints
-	mux.HandleFunc("/api/budget",
-		withMethod(http.MethodGet,
-			withLock(
-				withIO[struct{}](dbPath, getBudgetHandler))))
-	mux.HandleFunc("/api/save-budget",
-		withMethod(http.MethodPost,
-			withLock(
-				withIO[Budget](dbPath, saveBudgetHandler))))
-	mux.HandleFunc("/api/transactions",
-		withMethod(http.MethodGet,
-			withLock(
-				withIO[struct{}](dbPath, transactionsHandler))))
-	mux.HandleFunc("/api/payday",
-		withMethod(http.MethodPost,
-			withLock(
-				withIO[paydayPayload](dbPath, paydayHandler))))
-	mux.HandleFunc("/api/transfer",
-		withMethod(http.MethodPost,
-			withLock(
-				withIO[transferPayload](dbPath, transferHandler))))
-	mux.HandleFunc("/api/spend",
-		withMethod(http.MethodPost,
-			withLock(
-				withIO[spendPayload](dbPath, spendHandler))))
-	mux.HandleFunc("/api/deposit",
-		withMethod(http.MethodPost,
-			withLock(
-				withIO[depositPayload](dbPath, depositHandler))))
-	mux.HandleFunc("/api/envelope-transfer",
-		withMethod(http.MethodPost,
-			withLock(
-				withIO[envelopeTransferPayload](dbPath, envelopeTransferHandler))))
-	mux.HandleFunc("/api/rollback",
-		withMethod(http.MethodPost,
-			withLock(
-				withIO[rollbackPayload](dbPath, rollbackHandler))))
+	mux.HandleFunc("GET /api/budget",
+		withLock(
+			withIO[struct{}](dbPath, getBudgetHandler)))
+	mux.HandleFunc("POST /api/save-budget",
+		withLock(
+			withIO[Budget](dbPath, saveBudgetHandler)))
+	mux.HandleFunc("GET /api/transactions",
+		withLock(
+			withIO[struct{}](dbPath, transactionsHandler)))
+	mux.HandleFunc("POST /api/payday",
+		withLock(
+			withIO[paydayPayload](dbPath, paydayHandler)))
+	mux.HandleFunc("POST /api/transfer",
+		withLock(
+			withIO[transferPayload](dbPath, transferHandler)))
+	mux.HandleFunc("POST /api/spend",
+		withLock(
+			withIO[spendPayload](dbPath, spendHandler)))
+	mux.HandleFunc("POST /api/deposit",
+		withLock(
+			withIO[depositPayload](dbPath, depositHandler)))
+	mux.HandleFunc("POST /api/envelope-transfer",
+		withLock(
+			withIO[envelopeTransferPayload](dbPath, envelopeTransferHandler)))
+	mux.HandleFunc("POST /api/rollback",
+		withLock(
+			withIO[rollbackPayload](dbPath, rollbackHandler)))
 
 	// Serve static files (the HTML frontend)
 	htmlFS, err := fs.Sub(embeddedFS, "html")
