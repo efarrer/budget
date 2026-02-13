@@ -630,13 +630,13 @@ func performBackup(backupDir string) {
 		sourceFile := path.Join(dbPath, file.Name())
 		destFile := path.Join(currentBackupDir, file.Name())
 
-		content, err := ioutil.ReadFile(sourceFile)
+		content, err := os.ReadFile(sourceFile)
 		if err != nil {
 			log.Printf("Error reading %s for backup: %v", sourceFile, err)
 			continue
 		}
 
-		if err := ioutil.WriteFile(destFile, content, 0644); err != nil {
+		if err := os.WriteFile(destFile, content, 0644); err != nil {
 			log.Printf("Error writing %s to backup: %v", destFile, err)
 		} else {
 			log.Printf("Backed up %s to %s", sourceFile, destFile)
