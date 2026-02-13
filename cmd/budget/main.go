@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"slices"
 	"sync"
 	"time"
 
@@ -315,18 +316,15 @@ type rollbackPayload struct {
 
 func paydayHandler(w http.ResponseWriter, db *Database, req paydayPayload) {
 	// Find the selected payday
-	var selectedPayday *Payday
-	for _, p := range db.budget.V().Paydays {
-		if p.Name == req.Name {
-			selectedPayday = &p
-			break
-		}
-	}
+	idx := slices.IndexFunc(db.budget.V().Paydays, func(p Payday) bool {
+		return p.Name == req.Name
+	})
 
-	if selectedPayday == nil {
+	if idx == -1 {
 		http.Error(w, fmt.Sprintf("Payday '%s' not found in config", req.Name), http.StatusBadRequest)
 		return
 	}
+	selectedPayday := &db.budget.V().Paydays[idx]
 
 	budgetData := db.budget.V().ToBudgetData()
 	budgetOrig := budgetData.Clone()
@@ -382,16 +380,12 @@ func transferHandler(w http.ResponseWriter, db *Database, transfer transferPaylo
 	budgetData := db.budget.V().ToBudgetData()
 	budgetOrig := budgetData.Clone()
 
-	sourceAccountIndex := -1
-	destAccountIndex := -1
-	for i, acc := range db.budget.V().Accounts {
-		if acc.Name == transfer.Source {
-			sourceAccountIndex = i
-		}
-		if acc.Name == transfer.Destination {
-			destAccountIndex = i
-		}
-	}
+	sourceAccountIndex := slices.IndexFunc(db.budget.V().Accounts, func(acc BudgetItem) bool {
+		return acc.Name == transfer.Source
+	})
+	destAccountIndex := slices.IndexFunc(db.budget.V().Accounts, func(acc BudgetItem) bool {
+		return acc.Name == transfer.Destination
+	})
 
 	if sourceAccountIndex == -1 {
 		http.Error(w, fmt.Sprintf("Source account %s doesn't exist", transfer.Source), http.StatusBadRequest)
@@ -434,26 +428,18 @@ func spendHandler(w http.ResponseWriter, db *Database, spend spendPayload) {
 	budgetData := db.budget.V().ToBudgetData()
 	budgetOrig := budgetData.Clone()
 
-	spendEnvelopeIndex := -1
-	for i, env := range db.budget.V().Envelopes {
-		if env.Name == spend.Envelope {
-			spendEnvelopeIndex = i
-			break
-		}
-	}
+	spendEnvelopeIndex := slices.IndexFunc(db.budget.V().Envelopes, func(env BudgetItem) bool {
+		return env.Name == spend.Envelope
+	})
 
 	if spendEnvelopeIndex == -1 {
 		http.Error(w, fmt.Sprintf("Spend envelope %s doesn't exist", spend.Envelope), http.StatusBadRequest)
 		return
 	}
 
-	checkingAccountIndex := -1
-	for i, acc := range db.budget.V().Accounts {
-		if acc.Name == "Checking" {
-			checkingAccountIndex = i
-			break
-		}
-	}
+	checkingAccountIndex := slices.IndexFunc(db.budget.V().Accounts, func(acc BudgetItem) bool {
+		return acc.Name == "Checking"
+	})
 	if checkingAccountIndex == -1 {
 		http.Error(w, "Checking account not found", http.StatusBadRequest)
 		return
@@ -495,16 +481,12 @@ func envelopeTransferHandler(w http.ResponseWriter, db *Database, transfer envel
 	budgetData := db.budget.V().ToBudgetData()
 	budgetOrig := budgetData.Clone()
 
-	sourceEnvelopeIndex := -1
-	destEnvelopeIndex := -1
-	for i, env := range db.budget.V().Envelopes {
-		if env.Name == transfer.Source {
-			sourceEnvelopeIndex = i
-		}
-		if env.Name == transfer.Destination {
-			destEnvelopeIndex = i
-		}
-	}
+	sourceEnvelopeIndex := slices.IndexFunc(db.budget.V().Envelopes, func(env BudgetItem) bool {
+		return env.Name == transfer.Source
+	})
+	destEnvelopeIndex := slices.IndexFunc(db.budget.V().Envelopes, func(env BudgetItem) bool {
+		return env.Name == transfer.Destination
+	})
 
 	if sourceEnvelopeIndex == -1 {
 		http.Error(w, fmt.Sprintf("Source envelope %s doesn't exist", transfer.Source), http.StatusBadRequest)
@@ -545,25 +527,17 @@ func depositHandler(w http.ResponseWriter, db *Database, req depositPayload) {
 	budgetData := db.budget.V().ToBudgetData()
 	budgetOrig := budgetData.Clone()
 
-	toAccountIndex := -1
-	for i, acc := range db.budget.V().Accounts {
-		if acc.Name == req.ToAccount {
-			toAccountIndex = i
-			break
-		}
-	}
+	toAccountIndex := slices.IndexFunc(db.budget.V().Accounts, func(acc BudgetItem) bool {
+		return acc.Name == req.ToAccount
+	})
 	if toAccountIndex == -1 {
 		http.Error(w, fmt.Sprintf("Deposit account %s doesn't exist", req.ToAccount), http.StatusBadRequest)
 		return
 	}
 
-	toEnvelopeIndex := -1
-	for i, env := range db.budget.V().Envelopes {
-		if env.Name == req.ToEnvelope {
-			toEnvelopeIndex = i
-			break
-		}
-	}
+	toEnvelopeIndex := slices.IndexFunc(db.budget.V().Envelopes, func(env BudgetItem) bool {
+		return env.Name == req.ToEnvelope
+	})
 	if toEnvelopeIndex == -1 {
 		http.Error(w, fmt.Sprintf("Deposit envelope %s doesn't exist", req.ToEnvelope), http.StatusBadRequest)
 		return
@@ -635,13 +609,9 @@ func performBackup(backupDir string) {
 
 func rollbackHandler(w http.ResponseWriter, db *Database, req rollbackPayload) {
 	// Find the transaction to roll back to
-	var rollbackIndex = -1
-	for i, tx := range *db.transactions.V() {
-		if tx.ID == req.TransactionID {
-			rollbackIndex = i
-			break
-		}
-	}
+	rollbackIndex := slices.IndexFunc(*db.transactions.V(), func(tx Transaction) bool {
+		return tx.ID == req.TransactionID
+	})
 
 	if rollbackIndex == -1 {
 		http.Error(w, "Transaction not found", http.StatusBadRequest)
