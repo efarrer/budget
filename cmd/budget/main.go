@@ -183,7 +183,7 @@ func withIO[R any](dbPath string, next IOHandlerFunc[R]) http.HandlerFunc {
 			return
 		}
 		if budgetChanged {
-			if err := uploadCsv(context.Background(), *db.budget.V()); err != nil {
+			if err := uploadCsv(r.Context(), *db.budget.V()); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
