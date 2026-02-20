@@ -208,10 +208,6 @@ func createCsv(budget Budget) ([]byte, error) {
 	return gocsv.MarshalBytes(&csv)
 }
 
-func budgetCsvFilename(budget Budget) string {
-	return fmt.Sprintf("%s.csv", budget.Name)
-}
-
 func uploadCsv(ctx context.Context, budget Budget) error {
 	if budget.CsvUploadUrl == "" {
 		return nil
