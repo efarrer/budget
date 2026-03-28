@@ -40,7 +40,7 @@ and transactions.
       refreshed with the updated values.
 *   **Statistics:** When the Statistics button is clicked a popup displays visual charts of the user's financial
       history. It includes graphs for Spending Over Time, Income Over Time, and Net Cash Flow. Users can toggle between
-      Weekly, Monthly, and Quarterly views to see aggregated data points. The statistics are read-only and derived
+      Daily, Weekly, Monthly, and Quarterly views to see aggregated data points. The statistics are read-only and derived
       entirely from the transaction log.
 *   **Configuration:** The application has a configuration popup where users can configure the budget app. All
       configuration
