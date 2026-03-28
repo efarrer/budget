@@ -6,7 +6,8 @@ export const API_ENDPOINTS = {
     CLEAR_TRANSACTIONS: '/clear-transactions',
     PAYDAY: '/payday',
     ALL_CONFIGS: '/all-configs',
-    GENERAL_CONFIG: '/general-config'
+    GENERAL_CONFIG: '/general-config',
+    TRANSACTIONS: '/transactions'
 };
 
 export const MODAL_IDS = {
@@ -14,7 +15,8 @@ export const MODAL_IDS = {
     TRANSFER: 'transferModal',
     DEPOSIT: 'depositModal',
     ENVELOPE_TRANSFER: 'envelopeTransferModal',
-    ROLLBACK: 'rollbackModal'
+    ROLLBACK: 'rollbackModal',
+    STATS: 'statsModal'
 };
 
 export const FORM_IDS = {

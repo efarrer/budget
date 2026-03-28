@@ -14,7 +14,7 @@ and transactions.
     *   Envelopes and their balances
     *   Quick actions like paydays, deposits, and envelope transfers
     *   A detailed transaction log
-    *   Rollback and configuration options
+    *   Rollback, statistics, and configuration options
 
 *   **Accounts:** Users can create and manage multiple accounts. Clicking on an account opens a popup for
     transfering funds to a different account. The popup prompts users for a destination account, the amount and a note.
@@ -38,6 +38,10 @@ and transactions.
       buttons between each line. When the button is clicked it undoes the transactions to that point by restoring the
       account and envelope balances to the state they were in just before the selected transaction. The main page is
       refreshed with the updated values.
+*   **Statistics:** When the Statistics button is clicked a popup displays visual charts of the user's financial
+      history. It includes graphs for Spending Over Time, Income Over Time, and Net Cash Flow. Users can toggle between
+      Weekly, Monthly, and Quarterly views to see aggregated data points. The statistics are read-only and derived
+      entirely from the transaction log.
 *   **Configuration:** The application has a configuration popup where users can configure the budget app. All
       configuration
       is autosaved on every change. When the configuration popup is closed the data on the main page is refreshed to

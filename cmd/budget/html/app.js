@@ -18,6 +18,7 @@ import {
 } from './ui.js';
 import { API_ENDPOINTS, MODAL_IDS, FORM_IDS, FIELD_MAPPINGS } from './constants.js';
 import { initConfig } from './config.js';
+import { initStats } from './stats.js';
 
 let cachedBudget = null; // To store the fetched budget data
 
@@ -132,9 +133,30 @@ document.addEventListener('DOMContentLoaded', () => {
 
     configBtn.addEventListener('click', openConfigModal);
     closeConfigModalBtn.addEventListener('click', closeConfigModal);
+
+    // Stats Modal
+    const statsBtn = document.querySelector('#stats-btn');
+    const statsModal = document.querySelector('#' + MODAL_IDS.STATS);
+    const closeStatsModalBtn = document.querySelector('#closeStatsModal');
+
+    async function openStatsModal() {
+        statsModal.classList.remove('hidden');
+        initStats();
+    }
+
+    function closeStatsModal() {
+        statsModal.classList.add('hidden');
+    }
+
+    statsBtn.addEventListener('click', openStatsModal);
+    closeStatsModalBtn.addEventListener('click', closeStatsModal);
+
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && !configModal.classList.contains('hidden')) {
             closeConfigModal();
+        }
+        if (e.key === 'Escape' && !statsModal.classList.contains('hidden')) {
+            closeStatsModal();
         }
     });
 
@@ -197,7 +219,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
     
-        const transactions = await fetchData('/transactions');
+        const transactions = await fetchData(API_ENDPOINTS.TRANSACTIONS);
         if (transactions) {
             const logBody = document.querySelector('#transactions-log');
             logBody.innerHTML = '';
