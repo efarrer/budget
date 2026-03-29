@@ -338,6 +338,27 @@
         </div>
     </div>
 
+    <!-- Hover Log Popup -->
+    <div id="hover-log-popup" class="fixed hidden bg-white border border-gray-300 shadow-xl rounded-lg p-4 z-[2000] max-w-2xl max-h-96 overflow-y-auto pointer-events-none">
+        <div id="hover-log-header" class="mb-2 pb-2 border-b border-gray-200">
+            <!-- Period and Value will be inserted here -->
+        </div>
+        <table class="min-w-full bg-white text-left">
+            <thead>
+                <tr class="bg-gray-100">
+                    <th class="py-1 px-2 font-semibold text-xs text-gray-600">Date</th>
+                    <th class="py-1 px-2 font-semibold text-xs text-gray-600">Type</th>
+                    <th class="py-1 px-2 font-semibold text-xs text-gray-600">Description</th>
+                    <th class="py-1 px-2 font-semibold text-xs text-gray-600">Amount</th>
+                    <th class="py-1 px-2 font-semibold text-xs text-gray-600">Notes</th>
+                </tr>
+            </thead>
+            <tbody id="hover-log-content">
+                <!-- Content will be dynamically inserted -->
+            </tbody>
+        </table>
+    </div>
+
     <script type="module" src="app.js"></script>
 </body>
 </html>
