@@ -1,10 +1,4 @@
-# Personal Budgeting Application
-
-## Overview
-
-This project is a web-based personal budgeting application with a Go backend and a JavaScript frontend. It's a
-single-page application (SPA) that helps users manage their finances through accounts, envelopes (budget categories),
-and transactions.
+# Personal Budgeting Application Specification
 
 ## Features
 
