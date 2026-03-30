@@ -58,9 +58,10 @@
 ## Project Structure
 
 *   `cmd/budget/main.go`: The Go backend server.
-*   `database/`: Contains the JSON files used as a database.
+*   `database/`: Contains the JSON files used as a database (`config.json`, `transactions.json`).
 *   `cmd/budget/html/`: Contains the frontend HTML, JavaScript, and CSS files.
 *   `backup/`: Contains backups of the database.
+*   `serializer/`: A Go package for generic JSON serialization with change detection.
 
 ## Building and Running
 
@@ -75,16 +76,41 @@
 3.  **Access the frontend:**
     Open a web browser and navigate to `http://localhost:8080` (or the port you specified with the `-port` flag).
 
+## Technical Implementation Details
+
+### Backend Architecture
+
+*   **Persistence:** The application uses a custom `Serializer[V]` generic to handle JSON-based persistence. It detects changes to the data and only writes to the file system when mutations occur.
+*   **Thread Safety:** A global `sync.Mutex` is used to ensure thread-safe access to the budget and transaction data during API requests.
+*   **API Middleware:**
+    *   `withLock`: Wraps handlers to acquire the global mutex.
+    *   `withIO[R any]`: A generic middleware that decodes JSON request bodies into a specified type and automatically saves both configuration and transactions to the database after the handler executes.
+*   **Data Integrity:**
+    *   All financial values are rounded to two decimal places using a `roundToTwoDecimals` helper.
+    *   Transactions are assigned unique IDs using `uuid.New().String()`.
+    *   Rollback logic restores account and envelope balances by overwriting the current state with the state snapshot stored within a historical transaction.
+*   **Backups:**
+    *   Automated backups are performed upon server startup and every 24 hours thereafter.
+    *   Backups are stored in timestamped directories within the configured backup path.
+    *   CSV exports of the budget state are generated and can be uploaded to a configured URL upon budget changes.
+*   **Static Assets:** The frontend files in `cmd/budget/html` are embedded in the Go binary using the `embed` package and served via `http.FileServer`.
+
+### Frontend Architecture
+
+*   **Modular JavaScript:** The frontend is structured as ES6 modules (`app.js`, `api.js`, `ui.js`, `stats.js`, `constants.js`).
+*   **State Management:** Budget data is cached locally (`cachedBudget`) to minimize API calls. The cache is cleared whenever an update occurs to ensure UI consistency.
+*   **UI Components:**
+    *   Tailwind CSS is used for utility-first styling.
+    *   Modals are managed through a centralized `initModals` system in `ui.js`, supporting backdrop closing and the Escape key.
+    *   The transaction log is rendered in reverse-chronological order by the UI.
+*   **Statistics:**
+    *   Visualizations are powered by Chart.js.
+    *   Aggregation logic (Daily, Weekly, Monthly, Quarterly) is strictly UTC-based to avoid timezone-related data shifts.
+    *   Hover popups on charts dynamically display the contributing transactions for that specific time period and chart type.
+*   **API Interaction:** Communicates with the backend via a JSON API (prefixed with `/api`). Endpoint and modal identifiers are centralized in `constants.js`.
+
 ## Development Conventions
 
-*   **Backend:** The Go backend follows standard conventions. Handlers use `withIO` middleware for automatic loading and saving of configuration data to JSON files.
-
-*   **Frontend:** The frontend is a modern JavaScript application using modules and Tailwind CSS for styling. It is designed to be responsive and work on both desktop and mobile browsers. The code is organized into the following files:
-    *   `app.js`: The main application logic, including event handling and UI updates.
-    *   `api.js`: Functions for communicating with the backend API.
-    *   `ui.js`: Functions for manipulating the UI, such as opening and closing modals.
-    *   `constants.js`: Application-wide constants.
-    * Note that all of the frontend files are embedded in the Go binary at compile time. Any changes to the html files
-      won't be visible until the server is recompiled and restarted.
-
-*   **API:** The frontend communicates with the backend via a JSON API with endpoints prefixed with `/api`.
+*   **Backend:** Standard Go conventions. Persistence is handled through the `withIO` middleware.
+*   **Frontend:** Modern JavaScript using modules. Changes to HTML/JS files require a recompile of the Go binary to be visible due to `embed` usage.
+*   **API:** All write operations should result in a transaction log entry.
