@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Budget</string>
+    <string name="sync_channel_name">Pending sync</string>
+    <string name="sync_channel_desc">Shows when local changes are waiting to sync with the server</string>
+</resources>

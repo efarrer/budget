@@ -109,6 +109,76 @@
     *   Hover popups on charts dynamically display the contributing transactions for that specific time period and chart type.
 *   **API Interaction:** Communicates with the backend via a JSON API (prefixed with `/api`). Endpoint and modal identifiers are centralized in `constants.js`.
 
+## Android App
+
+The Android app is a native companion to the Go web server. It provides the same core feature set as the web frontend but works offline and syncs over the local network or any reachable URL.
+
+### Location
+
+Source lives at `android/` within this repo. Package name: `com.budget`. Built with Gradle 9.3.
+
+### Connectivity
+
+- The user configures a single **Server URL** (e.g., `http://raspberrypi:8080`) in Settings.
+- On each sync the app probes the URL (2-second timeout HEAD/GET). If unreachable, the sync is skipped and the app works offline with the last-cached data.
+
+### Offline-First Operation
+
+- All reads are served from the local Room (SQLite) cache — the app is fully usable without a connection.
+- Writes (payday, spend, deposit, account transfer, envelope transfer, rollback) are applied as pending ops and uploaded on the next successful sync.
+- Rollback queued offline is sent to the server as-is; the user is warned that it may produce unexpected results if new transactions have been added via the web UI in the meantime.
+- Pending ops are executed in creation order; a failed op halts the queue until the next retry.
+- Config changes (save-budget) are **online-only** — they are not queued offline because conflicts with server-side changes cannot be safely resolved without connectivity.
+
+### Sync Strategy
+
+1. Probe server URL.
+2. Drain pending ops queue (upload offline transactions).
+3. Pull budget config (`GET /api/budget`) and overwrite local cache.
+4. Pull all transactions (`GET /api/transactions`), replace local transaction table.
+
+### Background Sync
+
+- WorkManager schedules a periodic sync when the device has network connectivity.
+- An immediate one-time sync is dispatched on app launch.
+- The user can also trigger sync manually from Settings or via the sync chip on the Dashboard.
+- Sync status (Idle / Syncing / Success / Error) and connection state (Offline / Connected) are shown in the Dashboard and Settings UI.
+
+### Architecture
+
+- **Language:** Kotlin
+- **UI:** Jetpack Compose + Material3 (three tabs: Dashboard, Transactions, Settings)
+- **DI:** Hilt
+- **Local DB:** Room — `budget_config` (single-row JSON blob), `transactions`, `pending_ops`
+- **Networking:** Retrofit + OkHttp with a dynamic URL interceptor; `UserPreferences.activeUrl` StateFlow is read synchronously by OkHttp to avoid blocking.
+- **Settings:** DataStore Preferences — stores `server_url` and `active_url`.
+- **Background:** WorkManager `SyncWorker` → `SyncManager` → `PendingOpExecutor` + pull.
+
+### Key Source Files
+
+| Path | Role |
+|---|---|
+| `android/app/src/main/java/com/budget/data/sync/SyncManager.kt` | Orchestrates probe → drain → pull |
+| `android/app/src/main/java/com/budget/data/sync/PendingOpExecutor.kt` | Drains pending op queue |
+| `android/app/src/main/java/com/budget/data/sync/SyncWorker.kt` | WorkManager worker |
+| `android/app/src/main/java/com/budget/data/remote/BudgetApi.kt` | Retrofit interface for all server endpoints |
+| `android/app/src/main/java/com/budget/data/repository/BudgetRepository.kt` | Enqueues pending ops; exposes budget config as Flow |
+| `android/app/src/main/java/com/budget/ui/dashboard/DashboardScreen.kt` | Main screen: accounts, envelopes, actions |
+| `android/app/src/main/java/com/budget/ui/transactions/TransactionsScreen.kt` | Transaction log with rollback |
+| `android/app/src/main/java/com/budget/ui/settings/SettingsScreen.kt` | URL config + sync control |
+
+### Building
+
+```bash
+cd android
+./gradlew assembleDebug
+```
+
+Install on device/emulator:
+```bash
+./gradlew installDebug
+```
+
 ## Development Conventions
 
 *   **Backend:** Standard Go conventions. Persistence is handled through the `withIO` middleware.

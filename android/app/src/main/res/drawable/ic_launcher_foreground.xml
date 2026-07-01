@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+  <!-- Dollar sign: two vertical bar segments + S-curve paths -->
+  <!-- Vertical bar top -->
+  <path
+      android:fillColor="#FFFFFF"
+      android:pathData="M51.5,18 L56.5,18 L56.5,28 L51.5,28 Z" />
+  <!-- Vertical bar bottom -->
+  <path
+      android:fillColor="#FFFFFF"
+      android:pathData="M51.5,80 L56.5,80 L56.5,90 L51.5,90 Z" />
+  <!-- Dollar S shape -->
+  <path
+      android:fillColor="#FFFFFF"
+      android:pathData="
+        M54,28
+        C40,28 32,35 32,44
+        C32,53 40,57 54,60
+        C68,63 72,66 72,73
+        C72,80 65,84 54,84
+        C43,84 36,79 34,72
+        L27,74
+        C30,84 40,90 54,90
+        C68,90 79,83 79,73
+        C79,63 70,58 56,55
+        C42,52 39,49 39,44
+        C39,39 45,34 54,34
+        C62,34 68,38 70,44
+        L77,42
+        C74,33 65,28 54,28 Z" />
+</vector>
