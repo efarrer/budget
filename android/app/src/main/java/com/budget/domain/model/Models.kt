@@ -16,10 +16,15 @@ data class BudgetItem(
     val recommendedMaximum: Double = 0.0,
 )
 
+enum class PaydayType { FIXED, PERCENTAGE }
+
 data class Payday(
     val name: String,
+    val type: PaydayType = PaydayType.FIXED,
     val accounts: Map<String, Double>,
     val envelopes: Map<String, Double>,
+    val accountRemainderTarget: String? = null,
+    val envelopeRemainderTarget: String? = null,
 )
 
 data class Transaction(

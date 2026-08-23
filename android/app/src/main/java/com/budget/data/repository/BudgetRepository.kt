@@ -9,6 +9,7 @@ import com.budget.data.local.entity.TransactionEntity
 import com.budget.data.remote.dto.BudgetConfigDto
 import com.budget.data.remote.dto.DepositRequest
 import com.budget.data.remote.dto.EnvelopeTransferRequest
+import com.budget.data.remote.dto.PaydayDto
 import com.budget.data.remote.dto.PaydayRequest
 import com.budget.data.remote.dto.RollbackRequest
 import com.budget.data.remote.dto.SpendRequest
@@ -16,6 +17,7 @@ import com.budget.data.remote.dto.TransferRequest
 import com.budget.domain.model.BudgetConfig
 import com.budget.domain.model.BudgetItem
 import com.budget.domain.model.Payday
+import com.budget.domain.model.PaydayType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.MapSerializer
@@ -44,9 +46,9 @@ class BudgetRepository @Inject constructor(
             }
         }
 
-    suspend fun recordPayday(name: String) {
-        enqueue("PAYDAY", json.encodeToString(PaydayRequest.serializer(), PaydayRequest(name)))
-        applyLocalChange("PAYDAY", name)
+    suspend fun recordPayday(name: String, amount: Double? = null) {
+        enqueue("PAYDAY", json.encodeToString(PaydayRequest.serializer(), PaydayRequest(name, amount)))
+        applyLocalChange("PAYDAY", source = name, amount = amount ?: 0.0)
     }
 
     suspend fun recordTransfer(source: String, destination: String, amount: Double, notes: String) {
@@ -107,25 +109,42 @@ class BudgetRepository @Inject constructor(
         val (updatedDto, txType, txDescription, txAmount) = when (operation) {
             "PAYDAY" -> {
                 val payday = dto.paydays.firstOrNull { it.name == source } ?: return
-                var totalAccount = 0.0
-                var totalEnvelope = 0.0
-                val newAccounts = dto.accounts.map { acc ->
-                    val deposit = payday.accounts[acc.name] ?: 0.0
-                    totalAccount += deposit
-                    acc.copy(balance = acc.balance + deposit)
+                if (payday.type.equals("percentage", ignoreCase = true)) {
+                    val accountDeltas = allocatePaydayPool(payday.accounts, payday.accountRemainderTarget, amount)
+                    val envelopeDeltas = allocatePaydayPool(payday.envelopes, payday.envelopeRemainderTarget, amount)
+                    val newAccounts = dto.accounts.map { acc ->
+                        acc.copy(balance = acc.balance + (accountDeltas[acc.name] ?: 0.0))
+                    }
+                    val newEnvelopes = dto.envelopes.map { env ->
+                        env.copy(balance = env.balance + (envelopeDeltas[env.name] ?: 0.0))
+                    }
+                    Quad(
+                        dto.copy(accounts = newAccounts, envelopes = newEnvelopes),
+                        "Payday",
+                        "$source deposit",
+                        amount,
+                    )
+                } else {
+                    var totalAccount = 0.0
+                    var totalEnvelope = 0.0
+                    val newAccounts = dto.accounts.map { acc ->
+                        val deposit = payday.accounts[acc.name] ?: 0.0
+                        totalAccount += deposit
+                        acc.copy(balance = acc.balance + deposit)
+                    }
+                    val newEnvelopes = dto.envelopes.map { env ->
+                        val deposit = payday.envelopes[env.name] ?: 0.0
+                        totalEnvelope += deposit
+                        env.copy(balance = env.balance + deposit)
+                    }
+                    val total = maxOf(totalAccount, totalEnvelope)
+                    Quad(
+                        dto.copy(accounts = newAccounts, envelopes = newEnvelopes),
+                        "Payday",
+                        "$source deposit",
+                        total,
+                    )
                 }
-                val newEnvelopes = dto.envelopes.map { env ->
-                    val deposit = payday.envelopes[env.name] ?: 0.0
-                    totalEnvelope += deposit
-                    env.copy(balance = env.balance + deposit)
-                }
-                val total = maxOf(totalAccount, totalEnvelope)
-                Quad(
-                    dto.copy(accounts = newAccounts, envelopes = newEnvelopes),
-                    "Payday",
-                    "$source deposit",
-                    total,
-                )
             }
             "TRANSFER" -> {
                 val newAccounts = dto.accounts.map { acc ->
@@ -223,7 +242,34 @@ private fun BudgetConfigDto.toDomain() = BudgetConfig(
     csvUploadUrl = csvUploadUrl,
     accounts = accounts.map { BudgetItem(it.name, it.balance, it.recommendedMaximum) },
     envelopes = envelopes.map { BudgetItem(it.name, it.balance, it.recommendedMaximum) },
-    paydays = paydays.map { Payday(it.name, it.accounts, it.envelopes) },
+    paydays = paydays.map { it.toDomain() },
     accountOrder = accountOrder,
     envelopeOrder = envelopeOrder,
 )
+
+private fun PaydayDto.toDomain() = Payday(
+    name = name,
+    type = if (type.equals("percentage", ignoreCase = true)) PaydayType.PERCENTAGE else PaydayType.FIXED,
+    accounts = accounts,
+    envelopes = envelopes,
+    accountRemainderTarget = accountRemainderTarget,
+    envelopeRemainderTarget = envelopeRemainderTarget,
+)
+
+/**
+ * Floors each entry's share of [amount] to whole cents, then routes the total flooring
+ * remainder into [remainderTarget]. Mirrors the server's `computePaydayAllocations`
+ * (cmd/budget/main.go) exactly, including treating an all-zero pool as unused so a
+ * preset that only funds the other pool doesn't misallocate the full amount here.
+ */
+private fun allocatePaydayPool(pool: Map<String, Double>, remainderTarget: String?, amount: Double): Map<String, Double> {
+    if (pool.values.all { it == 0.0 }) return emptyMap()
+
+    val amountCents = Math.round(amount * 100.0)
+    val cents = pool.mapValues { (_, pct) -> kotlin.math.floor(pct / 100.0 * amountCents).toLong() }.toMutableMap()
+    val remainderCents = amountCents - cents.values.sum()
+    if (remainderCents != 0L && remainderTarget != null) {
+        cents[remainderTarget] = (cents[remainderTarget] ?: 0L) + remainderCents
+    }
+    return cents.mapValues { it.value / 100.0 }
+}

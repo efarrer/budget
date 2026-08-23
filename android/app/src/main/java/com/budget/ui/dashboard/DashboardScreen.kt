@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.budget.domain.model.BudgetConfig
+import com.budget.domain.model.Payday
 import com.budget.ui.components.SyncStatusChip
 import java.text.NumberFormat
 import java.util.Locale
@@ -95,7 +96,7 @@ fun DashboardScreen(viewModel: DashboardViewModel = hiltViewModel()) {
             EnvelopesSection(budget, onEnvelopeClick = viewModel::showSpend)
             ActionsSection(
                 budget = budget,
-                onPayday = viewModel::showPaydayConfirm,
+                onPayday = viewModel::onPaydayClick,
                 onDeposit = viewModel::showDeposit,
                 onEnvelopeTransfer = viewModel::showEnvelopeTransfer,
             )
@@ -114,6 +115,11 @@ fun DashboardScreen(viewModel: DashboardViewModel = hiltViewModel()) {
             dismissButton = {
                 TextButton(onClick = viewModel::dismissDialog) { Text("Cancel") }
             },
+        )
+        is DashboardDialog.PaydayAmount -> PaydayAmountDialog(
+            name = d.name,
+            onConfirm = { amount -> viewModel.confirmPaydayAmount(d.name, amount) },
+            onDismiss = viewModel::dismissDialog,
         )
         is DashboardDialog.AccountTransfer -> {
             uiState.budget?.let { budget ->
@@ -236,7 +242,7 @@ private fun EnvelopesSection(budget: BudgetConfig, onEnvelopeClick: (String) -> 
 @Composable
 private fun ActionsSection(
     budget: BudgetConfig,
-    onPayday: (String) -> Unit,
+    onPayday: (Payday) -> Unit,
     onDeposit: () -> Unit,
     onEnvelopeTransfer: () -> Unit,
 ) {
@@ -245,7 +251,7 @@ private fun ActionsSection(
     if (budget.paydays.isNotEmpty()) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             budget.paydays.forEach { payday ->
-                FilledTonalButton(onClick = { onPayday(payday.name) }) {
+                FilledTonalButton(onClick = { onPayday(payday) }) {
                     Text(payday.name)
                 }
             }
@@ -366,6 +372,38 @@ private fun SpendDialog(
                 },
                 enabled = amount.toDoubleOrNull() != null,
             ) { Text("Record Spend") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun PaydayAmountDialog(
+    name: String,
+    onConfirm: (amount: Double) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var amount by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Record \"$name\" Payday") },
+        text = {
+            OutlinedTextField(
+                value = amount, onValueChange = { amount = it },
+                label = { Text("Amount") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val amt = amount.toDoubleOrNull() ?: return@Button
+                    onConfirm(amt)
+                },
+                enabled = (amount.toDoubleOrNull() ?: 0.0) > 0.0,
+            ) { Text("Confirm") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

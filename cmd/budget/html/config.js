@@ -44,7 +44,15 @@ async function saveConfig() {
     }
 
     budget.paydays = getPaydayConfig();
-    
+
+    const paydayError = validatePaydayConfigs(budget.paydays);
+    if (paydayError) {
+        alert(paydayError);
+        saveStatus.textContent = 'Error!';
+        saveStatus.className = 'status-error';
+        return;
+    }
+
     // Update accounts and envelopes from the UI, keeping existing balances
     const newAccounts = [];
     for (const accountName of budget.accountOrder) {
@@ -96,10 +104,14 @@ function getPaydayConfig() {
     const paydayForms = document.querySelectorAll('#configModal #payday-config-form > div');
     const paydays = [];
     paydayForms.forEach(form => {
+        const type = form.querySelector('.payday-type-select')?.value || 'fixed';
         const payday = {
             name: form.querySelector('.payday-name input').value,
+            type,
             accounts: {},
-            envelopes: {}
+            envelopes: {},
+            accountRemainderTarget: form.querySelector('.payday-account-remainder-target')?.value || '',
+            envelopeRemainderTarget: form.querySelector('.payday-envelope-remainder-target')?.value || ''
         };
         const accountInputs = form.querySelectorAll('.payday-accounts > div');
         accountInputs.forEach(acc => {
@@ -114,10 +126,47 @@ function getPaydayConfig() {
     return paydays;
 }
 
+// poolSumsTo100 returns whether the nonzero-containing pool sums to exactly 100%
+// (within float tolerance). A pool with no nonzero entries is considered unused
+// and always passes.
+function poolSumsTo100(pool) {
+    const values = Object.values(pool);
+    const used = values.some(v => v !== 0);
+    if (!used) return true;
+    const total = values.reduce((sum, v) => sum + v, 0);
+    return Math.abs(total - 100) < 0.01;
+}
+
+function poolIsUsed(pool) {
+    return Object.values(pool).some(v => v !== 0);
+}
+
+function validatePaydayConfigs(paydays) {
+    for (const payday of paydays) {
+        if (payday.type !== 'percentage') continue;
+        if (!poolSumsTo100(payday.accounts)) {
+            return `Payday "${payday.name}": account percentages must sum to exactly 100%.`;
+        }
+        if (poolIsUsed(payday.accounts) && !(payday.accountRemainderTarget in payday.accounts)) {
+            return `Payday "${payday.name}": select an account remainder target.`;
+        }
+        if (!poolSumsTo100(payday.envelopes)) {
+            return `Payday "${payday.name}": envelope percentages must sum to exactly 100%.`;
+        }
+        if (poolIsUsed(payday.envelopes) && !(payday.envelopeRemainderTarget in payday.envelopes)) {
+            return `Payday "${payday.name}": select an envelope remainder target.`;
+        }
+    }
+    return null;
+}
+
 function renderPaydayConfig(paydays, accounts, envelopes) {
     const paydayConfigForm = document.querySelector('#configModal #payday-config-form');
     let paydayHTML = '';
     paydays.forEach((payday, index) => {
+        const type = payday.type || 'fixed';
+        const isPct = type === 'percentage';
+        const unit = isPct ? '%' : '$';
         paydayHTML += `
             <div class="mb-4 p-4 border rounded-md">
                 <div class="flex justify-between items-center">
@@ -128,36 +177,76 @@ function renderPaydayConfig(paydays, accounts, envelopes) {
                     <label class="block text-lg font-semibold text-gray-700">Name</label>
                     <input type="text" value="${payday.name}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 bg-gray-100">
                 </div>
+                <div class="mb-2">
+                    <label class="block text-lg font-semibold text-gray-700">Type</label>
+                    <select class="payday-type-select mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2">
+                        <option value="fixed" ${!isPct ? 'selected' : ''}>Fixed Amount ($)</option>
+                        <option value="percentage" ${isPct ? 'selected' : ''}>Percentage (%)</option>
+                    </select>
+                </div>
                 <div class="mb-2 payday-accounts">
                     <label class="block text-lg font-semibold text-gray-700">Accounts</label>
                     ${accounts.map((accountName, index) => {
-            const amount = payday.accounts[accountName] || 0;
+            const value = payday.accounts[accountName] || 0;
             const bgColor = index % 2 === 0 ? 'bg-gray-100' : 'bg-gray-200';
             return `
                             <div class="flex items-center mt-1 p-2 rounded-md ${bgColor}">
                                 <span class="ml-2 flex-1">${accountName}</span>
-                                <input type="number" value="${amount}" class="ml-2 w-24 rounded-md border-gray-300 shadow-sm p-2">
+                                <input type="number" step="0.01" value="${value}" class="payday-amount-input ml-2 w-24 rounded-md border-gray-300 shadow-sm p-2">
+                                <span class="ml-1 text-gray-500">${unit}</span>
                             </div>
                         `;
         }).join('')}
+                    ${isPct ? `<div class="payday-accounts-total mt-2 text-sm font-medium"></div>` : ''}
                 </div>
                 <div class="mb-2 payday-envelopes">
                     <label class="block text-lg font-semibold text-gray-700">Envelopes</label>
                     ${envelopes.map((envelopeName, index) => {
-            const amount = payday.envelopes[envelopeName] || 0;
+            const value = payday.envelopes[envelopeName] || 0;
             const bgColor = index % 2 === 0 ? 'bg-gray-100' : 'bg-gray-200';
             return `
                             <div class="flex items-center mt-1 p-2 rounded-md ${bgColor}">
                                 <span class="ml-2 flex-1">${envelopeName}</span>
-                                <input type="number" value="${amount}" class="ml-2 w-24 rounded-md border-gray-300 shadow-sm p-2">
+                                <input type="number" step="0.01" value="${value}" class="payday-amount-input ml-2 w-24 rounded-md border-gray-300 shadow-sm p-2">
+                                <span class="ml-1 text-gray-500">${unit}</span>
                             </div>
                         `;
         }).join('')}
+                    ${isPct ? `<div class="payday-envelopes-total mt-2 text-sm font-medium"></div>` : ''}
                 </div>
+                ${isPct ? `
+                <div class="mb-2">
+                    <label class="block text-lg font-semibold text-gray-700">Account Remainder Target</label>
+                    <select class="payday-account-remainder-target mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2">
+                        ${accounts.map(n => `<option value="${n}" ${n === payday.accountRemainderTarget ? 'selected' : ''}>${n}</option>`).join('')}
+                    </select>
+                </div>
+                <div class="mb-2">
+                    <label class="block text-lg font-semibold text-gray-700">Envelope Remainder Target</label>
+                    <select class="payday-envelope-remainder-target mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2">
+                        ${envelopes.map(n => `<option value="${n}" ${n === payday.envelopeRemainderTarget ? 'selected' : ''}>${n}</option>`).join('')}
+                    </select>
+                </div>
+                ` : ''}
             </div>
         `;
     });
     paydayConfigForm.innerHTML = paydayHTML;
+    updateAllPaydayPercentTotals();
+}
+
+function updateAllPaydayPercentTotals() {
+    document.querySelectorAll('#configModal #payday-config-form > div').forEach(card => {
+        [['payday-accounts', 'payday-accounts-total'], ['payday-envelopes', 'payday-envelopes-total']].forEach(([groupClass, totalClass]) => {
+            const totalEl = card.querySelector(`.${totalClass}`);
+            if (!totalEl) return; // fixed-type card, nothing to show
+            const inputs = card.querySelectorAll(`.${groupClass} .payday-amount-input`);
+            const total = [...inputs].reduce((sum, input) => sum + (parseFloat(input.value) || 0), 0);
+            const ok = Math.abs(total - 100) < 0.01;
+            totalEl.textContent = `Total: ${total.toFixed(2)}% ${ok ? '✓' : '(must equal 100%)'}`;
+            totalEl.className = `${totalClass} mt-2 text-sm font-medium ${ok ? 'text-green-600' : 'text-red-600'}`;
+        });
+    });
 }
 
 function updatePaydayConfig() {
@@ -328,7 +417,7 @@ async function loadConfig() {
             const newPaydayName = prompt('Enter new payday name:');
             if (newPaydayName) {
                 const paydays = getPaydayConfig();
-                paydays.push({ name: newPaydayName, accounts: [], envelopes: {} });
+                paydays.push({ name: newPaydayName, type: 'fixed', accounts: {}, envelopes: {}, accountRemainderTarget: '', envelopeRemainderTarget: '' });
                 const { accounts, envelopes } = getAccountsAndEnvelopes();
                 renderPaydayConfig(paydays, accounts, envelopes);
                 debouncedSave();
@@ -347,10 +436,19 @@ async function loadConfig() {
             debouncedSave();
         });
 
-        paydayConfigForm.addEventListener('input', () => {
+        paydayConfigForm.addEventListener('input', (e) => {
+            if (e.target.classList.contains('payday-amount-input')) {
+                updateAllPaydayPercentTotals();
+            }
             saveStatus.textContent = 'Editing...';
             saveStatus.className = 'status-editing';
             debouncedSave();
+        });
+
+        paydayConfigForm.addEventListener('change', (e) => {
+            if (e.target.classList.contains('payday-type-select')) {
+                updatePaydayConfig();
+            }
         });
     }
 }

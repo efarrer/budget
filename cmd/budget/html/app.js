@@ -251,7 +251,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 button.innerHTML = `
                     <h3 class="text-xl font-semibold mb-4">${payday.name}</h3>
                     <p class="text-gray-600 mb-4">Run ${payday.name} payday</p>
-                    <button class="btn bg-green-200 text-gray-700 hover:bg-green-300 shadow-md rounded-full w-full" data-payday-name="${payday.name}">Run Payday</button>
+                    <button class="btn bg-green-200 text-gray-700 hover:bg-green-300 shadow-md rounded-full w-full"
+                            data-payday-name="${payday.name}"
+                            data-payday-type="${payday.type || 'fixed'}">Run Payday</button>
                 `;
                 paydayButtonsContainer.appendChild(button);
             });
@@ -260,12 +262,28 @@ document.addEventListener('DOMContentLoaded', () => {
                 const button = e.target.closest('button');
                 if (button && button.dataset.paydayName) {
                     const paydayName = button.dataset.paydayName;
-                    showConfirmationModal(`Are you sure you want to run the "${paydayName}" payday?`, () => {
-                        postData(API_ENDPOINTS.PAYDAY, { name: paydayName }).then(() => {
+                    const paydayType = button.dataset.paydayType || 'fixed';
+
+                    if (paydayType === 'percentage') {
+                        const amountStr = prompt(`Enter the amount to run "${paydayName}" payday with:`);
+                        if (amountStr === null) return; // user cancelled
+                        const amount = parseFloat(amountStr);
+                        if (isNaN(amount) || amount <= 0) {
+                            alert('Please enter a valid positive amount.');
+                            return;
+                        }
+                        postData(API_ENDPOINTS.PAYDAY, { name: paydayName, amount }).then(() => {
                             cachedBudget = null; // Clear cache after update
                             updateUI();
                         });
-                    });
+                    } else {
+                        showConfirmationModal(`Are you sure you want to run the "${paydayName}" payday?`, () => {
+                            postData(API_ENDPOINTS.PAYDAY, { name: paydayName }).then(() => {
+                                cachedBudget = null; // Clear cache after update
+                                updateUI();
+                            });
+                        });
+                    }
                 }
             });
         }

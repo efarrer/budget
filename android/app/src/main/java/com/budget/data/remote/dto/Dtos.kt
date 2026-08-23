@@ -13,8 +13,11 @@ data class BudgetItemDto(
 @Serializable
 data class PaydayDto(
     val name: String,
+    val type: String = "fixed",
     val accounts: Map<String, Double> = emptyMap(),
     val envelopes: Map<String, Double> = emptyMap(),
+    val accountRemainderTarget: String? = null,
+    val envelopeRemainderTarget: String? = null,
 )
 
 @Serializable
@@ -45,7 +48,7 @@ data class TransactionDto(
 )
 
 @Serializable
-data class PaydayRequest(val name: String)
+data class PaydayRequest(val name: String, val amount: Double? = null)
 
 @Serializable
 data class TransferRequest(

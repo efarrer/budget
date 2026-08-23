@@ -11,6 +11,8 @@ import com.budget.data.sync.SyncManager
 import com.budget.data.sync.SyncWorker
 import com.budget.domain.model.BudgetConfig
 import com.budget.domain.model.ConnectionState
+import com.budget.domain.model.Payday
+import com.budget.domain.model.PaydayType
 import com.budget.domain.model.SyncState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +37,7 @@ sealed class DashboardDialog {
     object EnvelopeTransfer : DashboardDialog()
     data class Spend(val envelope: String) : DashboardDialog()
     data class PaydayConfirm(val name: String) : DashboardDialog()
+    data class PaydayAmount(val name: String) : DashboardDialog()
 }
 
 @HiltViewModel
@@ -91,6 +94,13 @@ class DashboardViewModel @Inject constructor(
         _dialog.value = DashboardDialog.PaydayConfirm(name)
     }
 
+    fun onPaydayClick(payday: Payday) {
+        _dialog.value = when (payday.type) {
+            PaydayType.FIXED -> DashboardDialog.PaydayConfirm(payday.name)
+            PaydayType.PERCENTAGE -> DashboardDialog.PaydayAmount(payday.name)
+        }
+    }
+
     fun dismissDialog() {
         _dialog.value = DashboardDialog.None
     }
@@ -98,6 +108,14 @@ class DashboardViewModel @Inject constructor(
     fun confirmPayday(name: String) {
         viewModelScope.launch {
             budgetRepository.recordPayday(name)
+            dismissDialog()
+            triggerSync()
+        }
+    }
+
+    fun confirmPaydayAmount(name: String, amount: Double) {
+        viewModelScope.launch {
+            budgetRepository.recordPayday(name, amount)
             dismissDialog()
             triggerSync()
         }
