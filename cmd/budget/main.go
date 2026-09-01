@@ -174,6 +174,25 @@ func NewDatabase() Database {
 // Body Middleware
 type IOHandlerFunc[R any] func(http.ResponseWriter, *Database, R)
 
+// bufferedResponseWriter captures a handler's response so it can be discarded
+// in favor of a clean error if persistence fails afterward, instead of
+// corrupting an already-flushed response.
+type bufferedResponseWriter struct {
+	header     http.Header
+	body       bytes.Buffer
+	statusCode int
+}
+
+func newBufferedResponseWriter() *bufferedResponseWriter {
+	return &bufferedResponseWriter{header: make(http.Header), statusCode: http.StatusOK}
+}
+
+func (b *bufferedResponseWriter) Header() http.Header { return b.header }
+
+func (b *bufferedResponseWriter) Write(p []byte) (int, error) { return b.body.Write(p) }
+
+func (b *bufferedResponseWriter) WriteHeader(statusCode int) { b.statusCode = statusCode }
+
 func withIO[R any](dbPath string, next IOHandlerFunc[R]) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req R
@@ -186,7 +205,8 @@ func withIO[R any](dbPath string, next IOHandlerFunc[R]) http.HandlerFunc {
 
 		db := NewDatabase()
 
-		next(w, &db, req)
+		buffered := newBufferedResponseWriter()
+		next(buffered, &db, req)
 
 		var budgetChanged bool
 		var err error
@@ -204,6 +224,10 @@ func withIO[R any](dbPath string, next IOHandlerFunc[R]) http.HandlerFunc {
 				return
 			}
 		}
+
+		maps.Copy(w.Header(), buffered.header)
+		w.WriteHeader(buffered.statusCode)
+		w.Write(buffered.body.Bytes())
 	}
 }
 
