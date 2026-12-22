@@ -43,4 +43,4 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
       - name: Run unit tests
         working-directory: android
-        run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest --no-daemon
+        run: chmod +x gradlew && ./gradlew -Dorg.gradle.java.home="$JAVA_HOME" :app:testDebugUnitTest --no-daemon
