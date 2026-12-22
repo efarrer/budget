@@ -13,3 +13,4 @@ When starting a task in this workspace, you MUST read [SPEC.md](SPEC.md) during 
 ## Specification
 
 For a detailed technical specification of the application, including features, project structure, and development conventions, see [SPEC.md](SPEC.md).
+- **Dependencies & CI:** Managed by Renovate (`renovate.json` extending `github>efarrer/renovate-config`) with GitHub Actions CI (`.github/workflows/ci.yml`) running unit tests on PRs.
