@@ -1,4 +1,11 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>efarrer/renovate-config"]
+  "extends": ["github>efarrer/renovate-config"],
+  "packageRules": [
+    {
+      "description": "Hold Kotlin below 2.5.0 until Hilt supports Kotlin metadata 2.5.0",
+      "matchPackagePrefixes": ["org.jetbrains.kotlin"],
+      "allowedVersions": "<2.5.0"
+    }
+  ]
 }

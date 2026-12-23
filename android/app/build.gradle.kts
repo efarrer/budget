@@ -2,7 +2,6 @@ layout.buildDirectory.set(File("/tmp/budget-android-build/app"))
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.hilt)
@@ -11,7 +10,11 @@ plugins {
 
 android {
     namespace = "com.budget"
-    compileSdk = 35
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.budget"
